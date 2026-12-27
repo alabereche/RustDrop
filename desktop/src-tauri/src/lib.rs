@@ -1,4 +1,5 @@
 mod converter;
+mod ffmpeg_installer;
 
 use once_cell::sync::Lazy;
 use rustdrop_core::models::{DownloadRequest, FormatOption, ResolveOptions};
@@ -107,6 +108,7 @@ pub struct DesktopInfo {
     pub app_version: String,
     pub config_label: String,
     pub ffmpeg_available: bool,
+    pub ffmpeg_managed: bool,
     pub ffmpeg_version: String,
     pub default_download_dir: String,
     pub os_name: String,
@@ -115,6 +117,7 @@ pub struct DesktopInfo {
 #[derive(Debug, Clone, Serialize)]
 pub struct FfmpegStatus {
     pub available: bool,
+    pub managed: bool,
     pub version: String,
     pub path: Option<String>,
 }
@@ -230,7 +233,13 @@ fn resolve_ffmpeg_path() -> Option<String> {
         "ffmpeg"
     };
 
-    // Check next to our own executable first (portable FFmpeg support)
+    // 1) Check managed one-click install inside app_data_dir/bin/
+    let managed = ffmpeg_installer::managed_ffmpeg_path(&data_dir_path());
+    if managed.is_file() {
+        return Some(managed.to_string_lossy().to_string());
+    }
+
+    // 2) Check next to our own executable (portable FFmpeg support)
     if let Ok(cur) = std::env::current_exe() {
         if let Some(parent) = cur.parent() {
             let candidate = parent.join(exe_name);
@@ -240,7 +249,7 @@ fn resolve_ffmpeg_path() -> Option<String> {
         }
     }
 
-    // Check PATH
+    // 3) Check system PATH
     let mut cmd = Command::new(exe_name);
     cmd.arg("-version");
     #[cfg(target_os = "windows")]
@@ -254,6 +263,8 @@ fn resolve_ffmpeg_path() -> Option<String> {
 }
 
 fn probe_ffmpeg() -> FfmpegStatus {
+    let managed_path = ffmpeg_installer::managed_ffmpeg_path(&data_dir_path());
+    let is_managed = managed_path.is_file();
     if let Some(path) = resolve_ffmpeg_path() {
         let mut cmd = Command::new(&path);
         cmd.arg("-version");
@@ -267,12 +278,14 @@ fn probe_ffmpeg() -> FfmpegStatus {
             .unwrap_or_else(|| "FFmpeg متوفر".to_string());
         FfmpegStatus {
             available: true,
+            managed: is_managed,
             version,
             path: Some(path),
         }
     } else {
         FfmpegStatus {
             available: false,
+            managed: false,
             version: "غير مثبت".to_string(),
             path: None,
         }
@@ -606,9 +619,10 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.3.0".to_string(),
+        app_version: "1.3.1".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
+        ffmpeg_managed: ff.managed,
         ffmpeg_version: ff.version,
         default_download_dir: default_downloads_dir(),
         os_name: std::env::consts::OS.to_string(),
@@ -1178,6 +1192,31 @@ fn init_app_state(app: &AppHandle) {
     });
 }
 
+#[tauri::command]
+fn get_ffmpeg_options() -> Vec<ffmpeg_installer::FfmpegOptionInfo> {
+    ffmpeg_installer::get_options()
+}
+
+#[tauri::command]
+fn start_ffmpeg_install(variant: String) -> Result<(), String> {
+    ffmpeg_installer::start_install(variant, data_dir_path())
+}
+
+#[tauri::command]
+fn get_ffmpeg_install_state() -> ffmpeg_installer::FfmpegInstallState {
+    ffmpeg_installer::get_state()
+}
+
+#[tauri::command]
+fn cancel_ffmpeg_install() {
+    ffmpeg_installer::cancel_install();
+}
+
+#[tauri::command]
+fn remove_managed_ffmpeg() -> Result<(), String> {
+    ffmpeg_installer::remove_managed_ffmpeg(&data_dir_path())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -1271,7 +1310,12 @@ pub fn run() {
             get_wheel_target,
             close_wheel_window,
             get_context_menu_status,
-            set_context_menu_enabled
+            set_context_menu_enabled,
+            get_ffmpeg_options,
+            start_ffmpeg_install,
+            get_ffmpeg_install_state,
+            cancel_ffmpeg_install,
+            remove_managed_ffmpeg
         ])
         .run(tauri::generate_context!())
         .expect("error while running RustDrop desktop");

@@ -292,7 +292,8 @@
     toast(ffmpegAvailable ? "FFmpeg جاهز للدمج والقص" : "FFmpeg غير مثبت بعد", ffmpegAvailable ? "ok" : "info");
   });
 
-  // ===== Desktop Info =====
+  let ffmpegManaged = false;
+
   async function refreshDesktopInfo() {
     try {
       const info = await invoke("get_desktop_info");
@@ -301,11 +302,22 @@
       $("sidebar-config-label").textContent = `العملاء: ${info.config_label}`;
       $("setting-config-label").textContent = info.config_label;
       ffmpegAvailable = Boolean(info.ffmpeg_available);
+      ffmpegManaged = Boolean(info.ffmpeg_managed);
       const ffDot = $("sidebar-ff-dot");
       ffDot.className = `mini-dot ${ffmpegAvailable ? "ok" : "warn"}`;
-      $("sidebar-ff-label").textContent = ffmpegAvailable ? "FFmpeg متصل وجاهز" : "FFmpeg اختياري (غير مثبت)";
-      $("setting-ffmpeg-status").textContent = ffmpegAvailable ? "متوفر وجاهز" : "غير مثبت";
+      $("sidebar-ff-label").textContent = ffmpegAvailable
+        ? "FFmpeg متصل وجاهز"
+        : "تثبيت FFmpeg (اضغط هنا)";
+      $("setting-ffmpeg-status").textContent = ffmpegAvailable
+        ? (ffmpegManaged ? "مثبّت داخل RustDrop" : "مثبّت على النظام")
+        : "غير مثبت";
       $("ffmpeg-hint").hidden = ffmpegAvailable;
+      if ($("btn-install-ffmpeg")) {
+        $("btn-install-ffmpeg").textContent = ffmpegAvailable ? "تغيير نسخة FFmpeg" : "تثبيت FFmpeg";
+      }
+      if ($("btn-remove-ffmpeg")) {
+        $("btn-remove-ffmpeg").hidden = !ffmpegManaged;
+      }
     } catch (_) {}
   }
 
@@ -1192,6 +1204,144 @@
       } catch (err) {
         e.target.checked = !e.target.checked;
         toast(String(err), "err");
+      }
+    });
+  }
+
+  // ===== FFmpeg One-Click Installer Modal =====
+  const ffDialog = $("ffmpeg-dialog");
+  let ffOptions = [];
+  let ffSelectedVariant = "essentials";
+  let ffPollTimer = null;
+
+  function renderFfmpegOptions() {
+    const listEl = $("ff-options-list");
+    listEl.innerHTML = "";
+    for (const opt of ffOptions) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.setAttribute("role", "radio");
+      const active = opt.id === ffSelectedVariant;
+      card.setAttribute("aria-checked", String(active));
+      card.className = `ff-card${active ? " selected" : ""}`;
+      card.innerHTML = `
+        <div class="ff-card-top">
+          <div class="ff-card-title-wrap">
+            <span class="ff-card-title">${escapeHtml(opt.title)}</span>
+            <span class="ff-badge${opt.recommended ? " rec" : ""}">${escapeHtml(opt.badge)}</span>
+          </div>
+          <span class="ff-size-pill" dir="ltr">${escapeHtml(opt.download_size)}</span>
+        </div>
+        <p class="ff-card-desc">${escapeHtml(opt.description)}</p>
+        <span class="ff-card-source">${escapeHtml(opt.source_label)}</span>
+      `;
+      card.addEventListener("click", () => {
+        ffSelectedVariant = opt.id;
+        $("ff-footer-note").textContent = opt.id === "winget"
+          ? "يثبّت FFmpeg على نظام Windows بالكامل عبر أداة winget الرسمية."
+          : "يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.";
+        renderFfmpegOptions();
+      });
+      listEl.appendChild(card);
+    }
+  }
+
+  function stopFfPoll() {
+    if (ffPollTimer) {
+      clearInterval(ffPollTimer);
+      ffPollTimer = null;
+    }
+  }
+
+  async function syncFfInstallState() {
+    try {
+      const st = await invoke("get_ffmpeg_install_state");
+      const running = st.status === "downloading" || st.status === "extracting" || st.status === "installing_winget";
+      $("ff-progress-box").hidden = st.status === "idle";
+      $("btn-ff-start").disabled = running;
+      $("btn-ff-cancel").hidden = st.status !== "downloading";
+      $("ff-prog-msg").textContent = st.message || "";
+
+      const bar = $("ff-progress-bar");
+      if (st.status === "installing_winget" || st.status === "extracting" || (st.status === "downloading" && st.total_bytes === 0)) {
+        bar.removeAttribute("value");
+        $("ff-prog-stats").textContent = st.status === "extracting" ? "استخراج..." : "";
+      } else {
+        const pct = Math.min(100, Math.round((st.progress || 0) * 100));
+        bar.value = pct;
+        $("ff-prog-stats").textContent = `${pct}%`;
+      }
+
+      if (st.status === "downloading" && st.total_bytes > 0) {
+        $("ff-prog-speed").textContent = `${fmtBytes(st.downloaded_bytes)} / ${fmtBytes(st.total_bytes)}${st.speed_bps > 0 ? ` • ${fmtSpeed(st.speed_bps)}` : ""}`;
+      } else {
+        $("ff-prog-speed").textContent = "";
+      }
+
+      if (st.status === "completed") {
+        stopFfPoll();
+        await refreshDesktopInfo();
+        toast("تم تثبيت FFmpeg بنجاح!", "ok");
+        setTimeout(() => {
+          if (ffDialog.open) ffDialog.close();
+        }, 900);
+      } else if (st.status === "failed" || st.status === "cancelled") {
+        stopFfPoll();
+      }
+    } catch (_) {}
+  }
+
+  async function openFfmpegDialog() {
+    if (!hasTauri) return;
+    try {
+      ffOptions = await invoke("get_ffmpeg_options");
+      renderFfmpegOptions();
+      await syncFfInstallState();
+      if (!ffDialog.open) ffDialog.showModal();
+      const cur = await invoke("get_ffmpeg_install_state");
+      if (cur.status === "downloading" || cur.status === "extracting" || cur.status === "installing_winget") {
+        stopFfPoll();
+        ffPollTimer = setInterval(syncFfInstallState, 320);
+      }
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  }
+
+  $("ff-close").addEventListener("click", () => {
+    stopFfPoll();
+    ffDialog.close();
+  });
+  ffDialog.addEventListener("close", stopFfPoll);
+
+  if ($("btn-install-ffmpeg")) $("btn-install-ffmpeg").addEventListener("click", openFfmpegDialog);
+  if ($("btn-sidebar-ffmpeg")) $("btn-sidebar-ffmpeg").addEventListener("click", openFfmpegDialog);
+
+  $("btn-ff-start").addEventListener("click", async () => {
+    try {
+      await invoke("start_ffmpeg_install", { variant: ffSelectedVariant });
+      $("ff-progress-box").hidden = false;
+      $("btn-ff-start").disabled = true;
+      stopFfPoll();
+      await syncFfInstallState();
+      ffPollTimer = setInterval(syncFfInstallState, 320);
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  $("btn-ff-cancel").addEventListener("click", async () => {
+    await invoke("cancel_ffmpeg_install").catch(() => {});
+  });
+
+  if ($("btn-remove-ffmpeg")) {
+    $("btn-remove-ffmpeg").addEventListener("click", async () => {
+      try {
+        await invoke("remove_managed_ffmpeg");
+        await refreshDesktopInfo();
+        toast("تمت إزالة FFmpeg المحمّل", "ok");
+      } catch (e) {
+        toast(String(e), "err");
       }
     });
   }

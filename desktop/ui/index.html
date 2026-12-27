@@ -32,7 +32,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.3.0</span>
+        <span class="version-pill">v1.3.1</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
@@ -98,15 +98,15 @@
         <div class="engine-card neu-well">
           <div class="engine-row">
             <span class="status-dot ok" id="engine-dot" aria-hidden="true"></span>
-            <strong id="sidebar-engine-ver">Rust Core • v1.3.0</strong>
+            <strong id="sidebar-engine-ver">Rust Core • v1.3.1</strong>
           </div>
           <div class="engine-sub">
             <span id="sidebar-config-label">العملاء: built-in</span>
           </div>
-          <div class="engine-sub">
+          <button type="button" class="engine-sub engine-ff-btn" id="btn-sidebar-ffmpeg" title="انقر لإدارة أو تثبيت FFmpeg">
             <span class="mini-dot" id="sidebar-ff-dot" aria-hidden="true"></span>
             <span id="sidebar-ff-label">جاري فحص FFmpeg...</span>
-          </div>
+          </button>
         </div>
 
         <button type="button" class="quick-folder-btn glass-chip" id="btn-open-dl-folder">
@@ -391,7 +391,7 @@
               <div class="status-list">
                 <div class="status-item neu-well">
                   <span>إصدار المحرّك</span>
-                  <strong id="setting-engine-ver">Rust Core • v1.3.0</strong>
+                  <strong id="setting-engine-ver">Rust Core • v1.3.1</strong>
                 </div>
                 <div class="status-item neu-well">
                   <span>قاعدة العملاء السحابية</span>
@@ -403,11 +403,13 @@
                 </div>
               </div>
               <div class="btn-row">
-                <button type="button" class="btn-primary-sm" id="btn-refresh-config">تحديث العملاء الآن</button>
-                <button type="button" class="glass-chip action-chip" id="btn-recheck-ffmpeg">فحص FFmpeg</button>
+                <button type="button" class="btn-primary-sm" id="btn-install-ffmpeg">تثبيت FFmpeg</button>
+                <button type="button" class="glass-chip action-chip" id="btn-remove-ffmpeg" hidden>إزالة FFmpeg</button>
+                <button type="button" class="glass-chip action-chip" id="btn-refresh-config">تحديث العملاء</button>
+                <button type="button" class="glass-chip action-chip" id="btn-recheck-ffmpeg">فحص</button>
               </div>
               <p class="card-desc small" id="ffmpeg-hint" hidden>
-                تثبيت FFmpeg اختياري: يمكّن دمج 1080p/4K داخل MP4 واحد وقص المقاطع بدون إعادة ترميز. (مثال: <code>winget install Gyan.FFmpeg</code>)
+                اختياري: يتيح لك زر «تثبيت FFmpeg» اختيار النسخة الخفيفة (~114 MB) أو الكاملة (~198 MB) أو التثبيت عبر Windows.
               </p>
             </div>
 
@@ -603,6 +605,40 @@
         </div>
       </div>
       <div class="wheel-modal-file neu-well" id="modal-wheel-file" dir="ltr">—</div>
+    </div>
+  </dialog>
+
+  <!-- FFmpeg One-Click Installer Modal -->
+  <dialog id="ffmpeg-dialog" class="glass-dialog" closedby="any" aria-labelledby="ff-title">
+    <div class="dialog-shell ff-shell">
+      <div class="dialog-top">
+        <div>
+          <h1 id="ff-title" class="dialog-heading">تثبيت FFmpeg</h1>
+          <p class="dialog-sub">يُنزَّل لمرة واحدة لتمكين دمج 1080p/4K، قص المقاطع، وتحويل جميع صيغ الفيديو والصوت.</p>
+        </div>
+        <button type="button" class="icon-btn-sm close-x" id="ff-close" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div class="ff-options" id="ff-options-list" role="radiogroup" aria-label="اختيار نسخة FFmpeg"></div>
+
+      <div class="ff-progress-box neu-well" id="ff-progress-box" hidden>
+        <div class="ff-prog-top">
+          <strong id="ff-prog-msg">جاري التحميل...</strong>
+          <span id="ff-prog-stats" dir="ltr">0%</span>
+        </div>
+        <progress class="dl-progress" id="ff-progress-bar" max="100" value="0" aria-label="تقدم تثبيت FFmpeg"></progress>
+        <div class="ff-prog-bottom">
+          <span id="ff-prog-speed" dir="ltr"></span>
+          <button type="button" class="glass-chip action-chip" id="btn-ff-cancel">إلغاء</button>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <span class="qd-note" id="ff-footer-note">يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.</span>
+        <button type="button" class="btn-glow" id="btn-ff-start">
+          <span>تثبيت النسخة المحددة</span>
+        </button>
+      </div>
     </div>
   </dialog>
 
