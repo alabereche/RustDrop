@@ -86,60 +86,57 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
-                Scaffold(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(palette.bg),
-                    containerColor = palette.bg,
-                    bottomBar = {
-                        RustDropBottomBar(
-                            selectedTab = selectedTab,
-                            activeCount = activeCount,
-                            onSelect = viewModel::selectTab
-                        )
-                    }
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(bottom = innerPadding.calculateBottomPadding())
-                    ) {
-                        Crossfade(targetState = selectedTab, label = "tab_switch") { tab ->
-                            when (tab) {
-                                NavTab.HOME -> HomeScreen(
-                                    urlInput = urlInput,
-                                    isAnalyzing = isAnalyzing,
-                                    errorMessage = errorMessage,
-                                    recentDownloads = downloads,
-                                    onUrlChange = viewModel::updateUrl,
-                                    onPasteClick = viewModel::pasteFromClipboard,
-                                    onAnalyzeClick = { viewModel.analyzeUrl() },
-                                    onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
-                                    onOpenDownload = viewModel::openMedia
-                                )
-                                NavTab.DOWNLOADS -> DownloadsScreen(
-                                    downloads = downloads,
-                                    onPause = viewModel::pauseDownload,
-                                    onResume = viewModel::resumeDownload,
-                                    onCancel = viewModel::cancelDownload,
-                                    onOpen = viewModel::openMedia,
-                                    onShare = viewModel::shareMedia,
-                                    onClearCompleted = viewModel::clearCompleted
-                                )
-                                NavTab.SETTINGS -> SettingsScreen(
-                                    settings = settings,
-                                    engineVersion = viewModel.engineVersion,
-                                    onQualityChange = viewModel::updateDefaultQuality,
-                                    onConcurrencyChange = viewModel::updateConcurrency,
-                                    onAutoPasteChange = viewModel::updateAutoPaste,
-                                    onWifiOnlyChange = viewModel::updateWifiOnly,
-                                    onThemeChange = viewModel::updateTheme,
-                                    onCookiesChange = viewModel::updateCookies,
-                                    onClientChange = viewModel::updatePreferredClient
-                                )
-                            }
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Ambient Apple aurora mesh shining through frosted glass cards & floating tab bar
+                    com.rustdrop.app.ui.components.GlassAmbientBackdrop()
+
+                    Crossfade(
+                        targetState = selectedTab,
+                        label = "tab_switch",
+                        modifier = Modifier.fillMaxSize()
+                    ) { tab ->
+                        when (tab) {
+                            NavTab.HOME -> HomeScreen(
+                                urlInput = urlInput,
+                                isAnalyzing = isAnalyzing,
+                                errorMessage = errorMessage,
+                                recentDownloads = downloads,
+                                onUrlChange = viewModel::updateUrl,
+                                onPasteClick = viewModel::pasteFromClipboard,
+                                onAnalyzeClick = { viewModel.analyzeUrl() },
+                                onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
+                                onOpenDownload = viewModel::openMedia
+                            )
+                            NavTab.DOWNLOADS -> DownloadsScreen(
+                                downloads = downloads,
+                                onPause = viewModel::pauseDownload,
+                                onResume = viewModel::resumeDownload,
+                                onCancel = viewModel::cancelDownload,
+                                onOpen = viewModel::openMedia,
+                                onShare = viewModel::shareMedia,
+                                onClearCompleted = viewModel::clearCompleted
+                            )
+                            NavTab.SETTINGS -> SettingsScreen(
+                                settings = settings,
+                                engineVersion = viewModel.engineVersion,
+                                onQualityChange = viewModel::updateDefaultQuality,
+                                onConcurrencyChange = viewModel::updateConcurrency,
+                                onAutoPasteChange = viewModel::updateAutoPaste,
+                                onWifiOnlyChange = viewModel::updateWifiOnly,
+                                onThemeChange = viewModel::updateTheme,
+                                onCookiesChange = viewModel::updateCookies,
+                                onClientChange = viewModel::updatePreferredClient
+                            )
                         }
                     }
+
+                    // Floating iOS Liquid Glass capsule tab bar hovering cleanly over content
+                    RustDropBottomBar(
+                        selectedTab = selectedTab,
+                        activeCount = activeCount,
+                        onSelect = viewModel::selectTab,
+                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                    )
 
                     resolvedVideo?.let { video ->
                         QualityPickerSheet(

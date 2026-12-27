@@ -1,6 +1,8 @@
 package com.rustdrop.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -54,15 +61,61 @@ import com.rustdrop.app.data.Formatters
 import com.rustdrop.app.ui.NavTab
 import com.rustdrop.app.ui.theme.LocalRustDropPalette
 
+/**
+ * Apple-style squircle app badge with crimson-coral gradient, top specular sheen, and crisp shadow.
+ */
 @Composable
-fun RustDropLogoMark(size: Dp = 40.dp) {
-    Image(
-        painter = painterResource(id = R.drawable.ic_rustdrop_logo),
-        contentDescription = "RustDrop",
-        modifier = Modifier.size(size)
-    )
+fun RustDropLogoMark(size: Dp = 42.dp) {
+    val palette = LocalRustDropPalette.current
+    val radius = size * 0.30f
+    val shape = RoundedCornerShape(radius)
+
+    Box(
+        modifier = Modifier
+            .size(size)
+            .shadow(
+                elevation = 12.dp,
+                shape = shape,
+                ambientColor = palette.accentStart.copy(alpha = 0.48f),
+                spotColor = palette.accentStart.copy(alpha = 0.55f)
+            )
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colors = listOf(palette.accentStart, palette.accentEnd)
+                )
+            )
+            .drawWithContent {
+                drawContent()
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
+                        startY = 0f,
+                        endY = this.size.height * 0.48f
+                    ),
+                    cornerRadius = CornerRadius(radius.toPx(), radius.toPx())
+                )
+            }
+            .border(
+                width = 0.9.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.08f))
+                ),
+                shape = shape
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(id = R.drawable.ic_rustdrop_logo),
+            contentDescription = "RustDrop",
+            modifier = Modifier.size(size * 0.66f)
+        )
+    }
 }
 
+/**
+ * Tactile Apple Liquid Glass primary button with glowing depth, top specular sheen, and spring bounce.
+ */
 @Composable
 fun GradientActionButton(
     text: String,
@@ -73,6 +126,7 @@ fun GradientActionButton(
     enabled: Boolean = true
 ) {
     val palette = LocalRustDropPalette.current
+    val shape = RoundedCornerShape(22.dp)
     val gradient = Brush.horizontalGradient(
         colors = listOf(palette.accentStart, palette.accentEnd)
     )
@@ -80,14 +134,41 @@ fun GradientActionButton(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .clip(RoundedCornerShape(18.dp))
+            .height(60.dp)
+            .shadow(
+                elevation = if (enabled) 18.dp else 4.dp,
+                shape = shape,
+                ambientColor = palette.accentStart.copy(alpha = 0.42f),
+                spotColor = palette.accentStart.copy(alpha = 0.50f)
+            )
+            .clip(shape)
             .background(
                 if (enabled) gradient else Brush.horizontalGradient(
                     listOf(palette.accentStart.copy(alpha = 0.45f), palette.accentEnd.copy(alpha = 0.45f))
                 )
             )
-            .clickable(enabled = enabled && !isLoading, onClick = onClick),
+            .drawWithContent {
+                drawContent()
+                // Crisp liquid-glass top sheen arc
+                drawRoundRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                        startY = 0f,
+                        endY = size.height * 0.46f
+                    ),
+                    topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+                    size = Size(size.width - 2.dp.toPx(), size.height * 0.46f),
+                    cornerRadius = CornerRadius(22.dp.toPx(), 22.dp.toPx())
+                )
+            }
+            .border(
+                width = 1.dp,
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.08f))
+                ),
+                shape = shape
+            )
+            .springClickable(enabled = enabled && !isLoading, pressedScale = 0.965f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         if (isLoading) {
@@ -115,7 +196,8 @@ fun GradientActionButton(
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
-                        fontSize = 17.sp
+                        fontSize = 17.sp,
+                        letterSpacing = 0.1.sp
                     )
                 )
             }
@@ -123,34 +205,70 @@ fun GradientActionButton(
     }
 }
 
+/**
+ * Floating iOS 26-inspired Liquid Glass capsule tab bar with specular rim & elevated active pill.
+ */
 @Composable
 fun RustDropBottomBar(
     selectedTab: NavTab,
     activeCount: Int,
-    onSelect: (NavTab) -> Unit
+    onSelect: (NavTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalRustDropPalette.current
+    val capsuleShape = RoundedCornerShape(32.dp)
 
-    Column(
-        modifier = Modifier
+    Box(
+        modifier = modifier
             .fillMaxWidth()
-            .background(palette.bottomBar)
             .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(palette.divider)
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(68.dp),
+                .height(68.dp)
+                .shadow(
+                    elevation = 24.dp,
+                    shape = capsuleShape,
+                    ambientColor = palette.shadowColor,
+                    spotColor = palette.shadowColor
+                )
+                .clip(capsuleShape)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            if (palette.isDark) Color(0xCC1E2230) else Color(0xEBFFFFFF),
+                            if (palette.isDark) Color(0xC2131622) else Color(0xDCF6F8FC)
+                        )
+                    )
+                )
+                .drawWithContent {
+                    drawContent()
+                    drawRoundRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.72f),
+                                Color.Transparent
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.42f
+                        ),
+                        cornerRadius = CornerRadius(32.dp.toPx(), 32.dp.toPx())
+                    )
+                }
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        colors = listOf(palette.rimBright, palette.rimSoft, palette.rimBottom)
+                    ),
+                    shape = capsuleShape
+                )
+                .padding(horizontal = 6.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // RTL layout: first item renders on the RIGHT (الرئيسية -> التحميلات -> الإعدادات)
             BottomNavItem(
                 label = "الرئيسية",
                 selected = selectedTab == NavTab.HOME,
@@ -191,12 +309,39 @@ private fun BottomNavItem(
     val palette = LocalRustDropPalette.current
     val tint by animateColorAsState(
         targetValue = if (selected) palette.accentStart else palette.textMuted,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "nav_tint"
     )
+    val pillBg by animateColorAsState(
+        targetValue = if (selected) {
+            if (palette.isDark) Color.White.copy(alpha = 0.13f) else palette.accentTint
+        } else {
+            Color.Transparent
+        },
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "nav_pill"
+    )
+    val pillShape = RoundedCornerShape(26.dp)
 
     Box(
         modifier = modifier
-            .height(68.dp)
+            .height(56.dp)
+            .clip(pillShape)
+            .background(pillBg)
+            .then(
+                if (selected) {
+                    Modifier.border(
+                        width = 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                if (palette.isDark) Color.White.copy(alpha = 0.24f) else palette.accentStart.copy(alpha = 0.22f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = pillShape
+                    )
+                } else Modifier
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -204,22 +349,6 @@ private fun BottomNavItem(
             ),
         contentAlignment = Alignment.Center
     ) {
-        // Sleek top indicator pill matching Nano Banana design
-        if (selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .width(42.dp)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(palette.accentStart, palette.accentEnd)
-                        )
-                    )
-            )
-        }
-
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -229,7 +358,7 @@ private fun BottomNavItem(
                     imageVector = icon,
                     contentDescription = label,
                     tint = tint,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
                 if (badgeCount > 0) {
                     Box(
@@ -237,7 +366,8 @@ private fun BottomNavItem(
                             .align(Alignment.TopStart)
                             .size(16.dp)
                             .clip(CircleShape)
-                            .background(palette.accentStart),
+                            .background(palette.accentStart)
+                            .border(1.dp, Color.White.copy(alpha = 0.7f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -249,11 +379,12 @@ private fun BottomNavItem(
                     }
                 }
             }
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = tint,
+                    fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                 )
             )
@@ -271,17 +402,15 @@ fun CompactCompletedCard(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(palette.surface)
-            .border(1.dp, palette.border, RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .glassCard(cornerRadius = 22.dp, elevation = 12.dp)
+            .springClickable(pressedScale = 0.98f, onClick = onClick)
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         VideoThumbBox(
             url = item.thumbnailUrl,
-            width = 86.dp,
-            height = 50.dp
+            width = 88.dp,
+            height = 52.dp
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -306,12 +435,18 @@ fun CompactCompletedCard(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.success.copy(alpha = 0.14f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(
                 imageVector = Icons.Rounded.CheckCircle,
                 contentDescription = "مكتمل",
                 tint = palette.success,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier.size(14.dp)
             )
             Spacer(Modifier.width(4.dp))
             Text(
@@ -334,12 +469,20 @@ fun VideoThumbBox(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalRustDropPalette.current
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .width(width)
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
-            .background(palette.surfaceElevated)
+            .shadow(
+                elevation = 8.dp,
+                shape = shape,
+                ambientColor = palette.shadowColor,
+                spotColor = palette.shadowColor
+            )
+            .clip(shape)
+            .background(palette.well)
+            .border(0.7.dp, palette.rimSoft, shape)
     ) {
         if (url.isNotBlank()) {
             AsyncImage(
@@ -354,8 +497,9 @@ fun VideoThumbBox(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(5.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color.Black.copy(alpha = 0.78f))
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color.Black.copy(alpha = 0.72f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
                 Text(

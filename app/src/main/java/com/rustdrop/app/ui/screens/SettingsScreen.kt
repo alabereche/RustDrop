@@ -1,8 +1,13 @@
 package com.rustdrop.app.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +16,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,8 +37,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +56,8 @@ import androidx.compose.ui.unit.sp
 import com.rustdrop.app.data.AppSettings
 import com.rustdrop.app.data.ThemeMode
 import com.rustdrop.app.ui.components.RustDropLogoMark
+import com.rustdrop.app.ui.components.glassCard
+import com.rustdrop.app.ui.components.springClickable
 import com.rustdrop.app.ui.theme.LocalRustDropPalette
 
 @Composable
@@ -74,26 +82,26 @@ fun SettingsScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(palette.bg)
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 28.dp)
+            .padding(top = 14.dp, bottom = 112.dp)
     ) {
         Text(
             text = "الإعدادات",
             style = MaterialTheme.typography.headlineMedium.copy(
                 color = palette.textPrimary,
                 fontWeight = FontWeight.Bold,
-                fontSize = 26.sp
+                fontSize = 28.sp,
+                letterSpacing = (-0.3).sp
             ),
-            modifier = Modifier.padding(bottom = 18.dp)
+            modifier = Modifier.padding(bottom = 20.dp)
         )
 
         // Group 1: التحميل
         SectionLabel("التحميل")
         Spacer(Modifier.height(10.dp))
-        GroupedCard {
+        GlassGroupedCard {
             SettingsRow(
                 icon = Icons.Outlined.Folder,
                 title = "مجلد الحفظ",
@@ -127,7 +135,7 @@ fun SettingsScreen(
         // Group 2: التفضيلات
         SectionLabel("التفضيلات")
         Spacer(Modifier.height(10.dp))
-        GroupedCard {
+        GlassGroupedCard {
             SettingsToggleRow(
                 icon = Icons.Outlined.ContentPaste,
                 title = "لصق تلقائي من الحافظة",
@@ -154,18 +162,16 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        // Bottom engine info card matching settings_screen_ui verbatim (tap for advanced options)
+        // Bottom frosted glass engine card (tap for advanced options)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(palette.surface)
-                .border(1.dp, palette.border, RoundedCornerShape(20.dp))
-                .clickable { showAdvancedDialog = true }
+                .glassCard(cornerRadius = 24.dp, elevation = 14.dp)
+                .springClickable(pressedScale = 0.98f) { showAdvancedDialog = true }
                 .padding(horizontal = 18.dp, vertical = 18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            RustDropLogoMark(size = 38.dp)
+            RustDropLogoMark(size = 42.dp)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -227,7 +233,8 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showThemeDialog = false },
             containerColor = palette.sheet,
-            title = { Text("اختر المظهر", color = palette.textPrimary) },
+            shape = RoundedCornerShape(26.dp),
+            title = { Text("اختر المظهر", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     modes.forEach { mode ->
@@ -235,13 +242,7 @@ fun SettingsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (active) palette.accentTint else palette.surfaceElevated)
-                                .border(
-                                    1.dp,
-                                    if (active) palette.accentStart else palette.border,
-                                    RoundedCornerShape(12.dp)
-                                )
+                                .glassCard(cornerRadius = 14.dp, elevation = 6.dp, highlighted = active)
                                 .clickable {
                                     onThemeChange(mode)
                                     showThemeDialog = false
@@ -268,12 +269,13 @@ fun SettingsScreen(
     if (showAdvancedDialog) {
         var cookieText by remember { mutableStateOf(settings.cookies) }
         var selectedClient by remember { mutableStateOf(settings.preferredClient) }
-        val clients = listOf("auto", "visionos", "ios_producer", "ios", "android", "web_embedded", "android_vr")
+        val clients = listOf("auto", "visionos", "ios_producer", "ios", "android", "web_embedded")
 
         AlertDialog(
             onDismissRequest = { showAdvancedDialog = false },
             containerColor = palette.sheet,
-            title = { Text("خيارات المحرك المتقدمة", color = palette.textPrimary) },
+            shape = RoundedCornerShape(26.dp),
+            title = { Text("خيارات المحرك المتقدمة", color = palette.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
@@ -324,14 +326,65 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * Authentic iOS-style tactile pill switch with silky spring thumb and subtle inner shadow.
+ */
+@Composable
+private fun IosGlassSwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = LocalRustDropPalette.current
+    val trackColor by animateColorAsState(
+        targetValue = if (checked) palette.accentStart else palette.toggleOff,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "ios_switch_track"
+    )
+    // RTL aware: ON moves thumb toward the start/end consistently
+    val thumbOffset by animateDpAsState(
+        targetValue = if (checked) 22.dp else 2.dp,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "ios_switch_thumb"
+    )
+
+    Box(
+        modifier = Modifier
+            .width(52.dp)
+            .height(30.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .background(trackColor)
+            .border(0.6.dp, palette.rimSoft, RoundedCornerShape(15.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) { onCheckedChange(!checked) },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .offset(x = thumbOffset)
+                .size(26.dp)
+                .shadow(
+                    elevation = 5.dp,
+                    shape = CircleShape,
+                    ambientColor = Color.Black.copy(alpha = 0.25f),
+                    spotColor = Color.Black.copy(alpha = 0.28f)
+                )
+                .clip(CircleShape)
+                .background(Color.White)
+        )
+    }
+}
+
 @Composable
 private fun ClientChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val palette = LocalRustDropPalette.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) palette.accentTint else palette.surfaceElevated)
-            .border(1.dp, if (selected) palette.accentStart else palette.border, RoundedCornerShape(10.dp))
+            .glassCard(cornerRadius = 10.dp, elevation = 4.dp, highlighted = selected)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
@@ -351,22 +404,19 @@ private fun SectionLabel(text: String) {
         text = text,
         style = MaterialTheme.typography.titleMedium.copy(
             color = palette.textMuted,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
         ),
-        modifier = Modifier.padding(horizontal = 4.dp)
+        modifier = Modifier.padding(horizontal = 6.dp)
     )
 }
 
 @Composable
-private fun GroupedCard(content: @Composable () -> Unit) {
-    val palette = LocalRustDropPalette.current
+private fun GlassGroupedCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(palette.surface)
-            .border(1.dp, palette.border, RoundedCornerShape(20.dp))
+            .glassCard(cornerRadius = 24.dp, elevation = 14.dp)
     ) {
         content()
     }
@@ -378,8 +428,8 @@ private fun HairlineDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(1.dp)
+            .padding(horizontal = 18.dp)
+            .height(0.8.dp)
             .background(palette.divider)
     )
 }
@@ -401,13 +451,22 @@ private fun SettingsRow(
             .padding(horizontal = 18.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textMuted,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(14.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.pillActive)
+                .border(0.6.dp, palette.rimSoft, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(13.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -461,16 +520,25 @@ private fun SettingsToggleRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = 18.dp, vertical = 13.dp),
+            .padding(horizontal = 18.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = palette.textMuted,
-            modifier = Modifier.size(22.dp)
-        )
-        Spacer(Modifier.width(14.dp))
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(palette.pillActive)
+                .border(0.6.dp, palette.rimSoft, RoundedCornerShape(10.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.textPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        Spacer(Modifier.width(13.dp))
         Text(
             text = title,
             style = MaterialTheme.typography.bodyLarge.copy(
@@ -480,16 +548,9 @@ private fun SettingsToggleRow(
             ),
             modifier = Modifier.weight(1f)
         )
-        Switch(
+        IosGlassSwitch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = palette.accentStart,
-                uncheckedThumbColor = palette.textMuted,
-                uncheckedTrackColor = palette.toggleOff,
-                uncheckedBorderColor = Color.Transparent
-            )
+            onCheckedChange = onCheckedChange
         )
     }
 }
@@ -506,7 +567,8 @@ private fun SimpleOptionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.sheet,
-        title = { Text(title, color = palette.textPrimary) },
+        shape = RoundedCornerShape(26.dp),
+        title = { Text(title, color = palette.textPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 options.forEach { opt ->
@@ -514,13 +576,7 @@ private fun SimpleOptionDialog(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (active) palette.accentTint else palette.surfaceElevated)
-                            .border(
-                                1.dp,
-                                if (active) palette.accentStart else palette.border,
-                                RoundedCornerShape(12.dp)
-                            )
+                            .glassCard(cornerRadius = 14.dp, elevation = 6.dp, highlighted = active)
                             .clickable { onSelect(opt) }
                             .padding(14.dp)
                     ) {

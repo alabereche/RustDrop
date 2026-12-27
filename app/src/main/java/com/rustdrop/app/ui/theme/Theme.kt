@@ -17,50 +17,78 @@ import com.rustdrop.app.data.ThemeMode
 data class RustDropPalette(
     val isDark: Boolean,
     val bg: Color,
-    val surface: Color,
-    val surfaceElevated: Color,
+    val orbPrimary: Color,
+    val orbSecondary: Color,
+    val orbCool: Color,
+    val surfaceTop: Color,
+    val surfaceBottom: Color,
+    val well: Color,
     val sheet: Color,
-    val bottomBar: Color,
-    val border: Color,
+    val rimBright: Color,
+    val rimSoft: Color,
+    val rimBottom: Color,
+    val shadowColor: Color,
+    val highlightColor: Color,
     val divider: Color,
     val pillActive: Color,
     val textPrimary: Color,
     val textMuted: Color,
     val toggleOff: Color,
-    val accentStart: Color = CrimsonStart,
-    val accentEnd: Color = CoralEnd,
-    val accentTint: Color = CrimsonTint,
+    val accentStart: Color = AccentStart,
+    val accentEnd: Color = AccentEnd,
+    val accentTint: Color,
     val success: Color = SuccessGreen
-)
+) {
+    // Convenience aliases
+    val surface: Color get() = surfaceTop
+    val surfaceElevated: Color get() = pillActive
+    val border: Color get() = rimSoft
+}
 
 private val DarkPalette = RustDropPalette(
     isDark = true,
-    bg = ObsidianBg,
-    surface = ObsidianSurface,
-    surfaceElevated = ObsidianSurfaceElevated,
-    sheet = ObsidianSheet,
-    bottomBar = ObsidianBottomBar,
-    border = ObsidianBorder,
-    divider = ObsidianDivider,
-    pillActive = ObsidianPillActive,
-    textPrimary = TextPrimaryDark,
-    textMuted = TextMutedDark,
-    toggleOff = ToggleOffDark
+    bg = GlassDarkBg,
+    orbPrimary = GlassDarkOrbPrimary,
+    orbSecondary = GlassDarkOrbSecondary,
+    orbCool = GlassDarkOrbCool,
+    surfaceTop = GlassDarkSurfaceTop,
+    surfaceBottom = GlassDarkSurfaceBottom,
+    well = GlassDarkWell,
+    sheet = GlassDarkSheet,
+    rimBright = GlassDarkRimBright,
+    rimSoft = GlassDarkRimSoft,
+    rimBottom = GlassDarkRimBottom,
+    shadowColor = GlassDarkShadow,
+    highlightColor = GlassDarkHighlight,
+    divider = GlassDarkDivider,
+    pillActive = GlassDarkPillActive,
+    textPrimary = GlassDarkTextPrimary,
+    textMuted = GlassDarkTextMuted,
+    toggleOff = GlassDarkToggleOff,
+    accentTint = AccentTintDark
 )
 
 private val LightPalette = RustDropPalette(
     isDark = false,
-    bg = LightBg,
-    surface = LightSurface,
-    surfaceElevated = LightSurfaceElevated,
-    sheet = LightSurface,
-    bottomBar = LightBottomBar,
-    border = LightBorder,
-    divider = LightDivider,
-    pillActive = LightSurfaceElevated,
-    textPrimary = TextPrimaryLight,
-    textMuted = TextMutedLight,
-    toggleOff = ToggleOffLight
+    bg = GlassLightBg,
+    orbPrimary = GlassLightOrbPrimary,
+    orbSecondary = GlassLightOrbSecondary,
+    orbCool = GlassLightOrbCool,
+    surfaceTop = GlassLightSurfaceTop,
+    surfaceBottom = GlassLightSurfaceBottom,
+    well = GlassLightWell,
+    sheet = GlassLightSheet,
+    rimBright = GlassLightRimBright,
+    rimSoft = GlassLightRimSoft,
+    rimBottom = GlassLightRimBottom,
+    shadowColor = GlassLightShadow,
+    highlightColor = GlassLightHighlight,
+    divider = GlassLightDivider,
+    pillActive = GlassLightPillActive,
+    textPrimary = GlassLightTextPrimary,
+    textMuted = GlassLightTextMuted,
+    toggleOff = GlassLightToggleOff,
+    accentTint = AccentTintLight
 )
 
 val LocalRustDropPalette = staticCompositionLocalOf { DarkPalette }
@@ -78,23 +106,23 @@ fun RustDropTheme(
     val palette = if (isDark) DarkPalette else LightPalette
     val colorScheme = if (isDark) {
         darkColorScheme(
-            primary = CrimsonStart,
-            secondary = CoralEnd,
-            background = ObsidianBg,
-            surface = ObsidianSurface,
+            primary = AccentStart,
+            secondary = AccentEnd,
+            background = GlassDarkBg,
+            surface = GlassDarkSheet,
             onPrimary = Color.White,
-            onBackground = TextPrimaryDark,
-            onSurface = TextPrimaryDark
+            onBackground = GlassDarkTextPrimary,
+            onSurface = GlassDarkTextPrimary
         )
     } else {
         lightColorScheme(
-            primary = CrimsonStart,
-            secondary = CoralEnd,
-            background = LightBg,
-            surface = LightSurface,
+            primary = AccentStart,
+            secondary = AccentEnd,
+            background = GlassLightBg,
+            surface = GlassLightSheet,
             onPrimary = Color.White,
-            onBackground = TextPrimaryLight,
-            onSurface = TextPrimaryLight
+            onBackground = GlassLightTextPrimary,
+            onSurface = GlassLightTextPrimary
         )
     }
 
