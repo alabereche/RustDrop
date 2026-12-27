@@ -1,0 +1,378 @@
+package com.rustdrop.app.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.rustdrop.app.data.DownloadItem
+import com.rustdrop.app.data.DownloadStatus
+import com.rustdrop.app.ui.components.CompactCompletedCard
+import com.rustdrop.app.ui.components.GradientActionButton
+import com.rustdrop.app.ui.components.RustDropLogoMark
+import com.rustdrop.app.ui.theme.LocalRustDropPalette
+
+@Composable
+fun HomeScreen(
+    urlInput: String,
+    isAnalyzing: Boolean,
+    errorMessage: String?,
+    recentDownloads: List<DownloadItem>,
+    onUrlChange: (String) -> Unit,
+    onPasteClick: () -> Unit,
+    onAnalyzeClick: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDownload: (DownloadItem) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalRustDropPalette.current
+    val completedRecent = recentDownloads
+        .filter { it.status == DownloadStatus.COMPLETED }
+        .take(3)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.bg)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
+            .padding(top = 12.dp, bottom = 24.dp)
+    ) {
+        // 1) Minimal top app bar matching home_screen_ui verbatim
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RustDropLogoMark(size = 42.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        text = "RustDrop",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 20.sp
+                        )
+                    )
+                    Text(
+                        text = "رست دروب",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.border, CircleShape)
+                    .clickable(onClick = onOpenSettings),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = "الإعدادات",
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(palette.divider)
+        )
+
+        Spacer(Modifier.height(48.dp))
+
+        // 2) Clean centered hero heading
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "حمّل أي فيديو بسهولة",
+                style = MaterialTheme.typography.headlineLarge.copy(
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 31.sp
+                ),
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "أعلى جودة وبأقصى سرعة",
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    color = palette.textMuted,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 16.sp
+                ),
+                textAlign = TextAlign.Center
+            )
+        }
+
+        Spacer(Modifier.height(34.dp))
+
+        // 3) Prominent sleek rounded URL input bar with compact paste pill
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(62.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(palette.surface)
+                .border(
+                    width = 1.dp,
+                    color = if (errorMessage != null) palette.accentStart else palette.border,
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Link,
+                contentDescription = null,
+                tint = palette.textMuted,
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .size(22.dp)
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (urlInput.isEmpty()) {
+                    Text(
+                        text = "الصق رابط الفيديو هنا...",
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            color = palette.textMuted,
+                            fontSize = 15.sp
+                        ),
+                        maxLines = 1
+                    )
+                }
+                BasicTextField(
+                    value = urlInput,
+                    onValueChange = onUrlChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(
+                        color = palette.textPrimary,
+                        fontSize = 15.sp
+                    ),
+                    cursorBrush = SolidColor(palette.accentStart),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { onAnalyzeClick() }),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (urlInput.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable { onUrlChange("") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "مسح",
+                        tint = palette.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+
+            // Compact paste pill button
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surfaceElevated)
+                    .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+                    .clickable(onClick = onPasteClick)
+                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentPaste,
+                    contentDescription = "لصق",
+                    tint = palette.textPrimary,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "لصق",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = palette.textPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                )
+            }
+        }
+
+        if (errorMessage != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = errorMessage,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = palette.accentStart,
+                    fontSize = 12.sp
+                ),
+                modifier = Modifier.padding(horizontal = 6.dp)
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // 4) Bold full-width gradient primary CTA button
+        GradientActionButton(
+            text = "تحليل الرابط",
+            icon = Icons.Rounded.Download,
+            isLoading = isAnalyzing,
+            onClick = onAnalyzeClick
+        )
+
+        Spacer(Modifier.height(22.dp))
+
+        // 5) Three minimal format indicator pills centered
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            FormatPill(icon = Icons.Rounded.MusicNote, label = "M4A / MP3")
+            Spacer(Modifier.width(10.dp))
+            FormatPill(icon = Icons.Rounded.HighQuality, label = "1080p")
+            Spacer(Modifier.width(10.dp))
+            FormatPill(icon = Icons.Rounded.Videocam, label = "4K")
+        }
+
+        Spacer(Modifier.height(44.dp))
+
+        // 6) Recent downloads section
+        Text(
+            text = "آخر التحميلات",
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = palette.textMuted,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold
+            ),
+            modifier = Modifier.padding(bottom = 12.dp, start = 2.dp)
+        )
+
+        if (completedRecent.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(palette.surface)
+                    .border(1.dp, palette.border, RoundedCornerShape(18.dp))
+                    .padding(vertical = 28.dp, horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "لا توجد تحميلات بعد — الصق رابطاً أعلاه للبدء",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        color = palette.textMuted,
+                        textAlign = TextAlign.Center
+                    )
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                completedRecent.forEach { item ->
+                    CompactCompletedCard(
+                        item = item,
+                        onClick = { onOpenDownload(item) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormatPill(
+    icon: ImageVector,
+    label: String
+) {
+    val palette = LocalRustDropPalette.current
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.border, RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = palette.textMuted,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = palette.textMuted,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+        )
+    }
+}

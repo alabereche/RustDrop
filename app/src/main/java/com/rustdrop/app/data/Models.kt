@@ -1,0 +1,222 @@
+package com.rustdrop.app.data
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class ApiResponse<T>(
+    val ok: Boolean = false,
+    val data: T? = null,
+    val error: String? = null,
+    @SerialName("error_code") val errorCode: String? = null
+)
+
+@Serializable
+data class ResolveOptions(
+    val cookies: String? = null,
+    val hl: String = "ar",
+    val gl: String = "DZ",
+    @SerialName("preferred_client") val preferredClient: String? = null
+)
+
+@Serializable
+sealed class ResolveResult {
+    @Serializable
+    @SerialName("video")
+    data class Video(
+        @SerialName("video_id") val videoId: String,
+        @SerialName("source_url") val sourceUrl: String,
+        val title: String,
+        val author: String,
+        @SerialName("duration_seconds") val durationSeconds: Long = 0L,
+        @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+        @SerialName("view_count") val viewCount: Long = 0L,
+        @SerialName("client_used") val clientUsed: String = "",
+        @SerialName("user_agent") val userAgent: String = "",
+        @SerialName("video_formats") val videoFormats: List<FormatOption> = emptyList(),
+        @SerialName("audio_formats") val audioFormats: List<FormatOption> = emptyList(),
+        @SerialName("is_live") val isLive: Boolean = false
+    ) : ResolveResult()
+
+    @Serializable
+    @SerialName("playlist")
+    data class Playlist(
+        val id: String,
+        val title: String,
+        val author: String,
+        @SerialName("item_count") val itemCount: Int = 0,
+        @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+        val items: List<PlaylistItem> = emptyList()
+    ) : ResolveResult()
+}
+
+@Serializable
+data class PlaylistItem(
+    @SerialName("video_id") val videoId: String,
+    val title: String,
+    val author: String = "",
+    @SerialName("duration_seconds") val durationSeconds: Long = 0L,
+    @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+    val url: String
+)
+
+@Serializable
+data class FormatOption(
+    val id: String,
+    val label: String,
+    @SerialName("sub_label") val subLabel: String = "",
+    val ext: String = "mp4",
+    val protocol: String = "https",
+    @SerialName("is_audio_only") val isAudioOnly: Boolean = false,
+    @SerialName("is_muxed") val isMuxed: Boolean = false,
+    val itag: Int = 0,
+    val height: Int = 0,
+    val fps: Int = 30,
+    val bitrate: Long = 0L,
+    @SerialName("audio_bitrate") val audioBitrate: Long = 0L,
+    @SerialName("mime_type") val mimeType: String = "",
+    @SerialName("video_url") val videoUrl: String = "",
+    @SerialName("audio_url") val audioUrl: String? = null,
+    @SerialName("audio_itag") val audioItag: Int? = null,
+    @SerialName("audio_ext") val audioExt: String? = null,
+    @SerialName("audio_mime_type") val audioMimeType: String? = null,
+    @SerialName("content_length") val contentLength: Long = 0L,
+    @SerialName("audio_content_length") val audioContentLength: Long = 0L,
+    @SerialName("total_size") val totalSize: Long = 0L,
+    @SerialName("user_agent") val userAgent: String = "",
+    @SerialName("client_name") val clientName: String = "",
+    @SerialName("hls_manifest_url") val hlsManifestUrl: String? = null,
+    @SerialName("needs_muxing") val needsMuxing: Boolean = false,
+    val headers: List<List<String>> = emptyList()
+)
+
+@Serializable
+data class DownloadRequest(
+    @SerialName("task_id") val taskId: String,
+    @SerialName("source_url") val sourceUrl: String,
+    @SerialName("video_id") val videoId: String,
+    @SerialName("output_dir") val outputDir: String,
+    @SerialName("file_name") val fileName: String,
+    val format: FormatOption,
+    val concurrency: Int = 4,
+    val cookies: String? = null,
+    val hl: String = "ar",
+    val gl: String = "DZ"
+)
+
+@Serializable
+data class DownloadSnapshot(
+    @SerialName("task_id") val taskId: String,
+    val status: String,
+    @SerialName("downloaded_bytes") val downloadedBytes: Long = 0L,
+    @SerialName("total_bytes") val totalBytes: Long = 0L,
+    val progress: Float = 0f,
+    @SerialName("speed_bps") val speedBps: Long = 0L,
+    @SerialName("eta_seconds") val etaSeconds: Long = 0L,
+    @SerialName("video_path") val videoPath: String? = null,
+    @SerialName("audio_path") val audioPath: String? = null,
+    @SerialName("final_ext") val finalExt: String = "mp4",
+    @SerialName("needs_muxing") val needsMuxing: Boolean = false,
+    val phase: String = "video",
+    val error: String? = null
+)
+
+@Serializable
+enum class DownloadStatus {
+    DOWNLOADING,
+    PAUSED,
+    MUXING,
+    COMPLETED,
+    FAILED,
+    CANCELLED
+}
+
+@Serializable
+data class DownloadItem(
+    val id: String,
+    val videoId: String,
+    val sourceUrl: String,
+    val title: String,
+    val author: String,
+    val thumbnailUrl: String,
+    val formatLabel: String,
+    val qualityBadge: String,
+    val ext: String,
+    val isAudioOnly: Boolean,
+    val status: DownloadStatus,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val progress: Float = 0f,
+    val speedBps: Long = 0L,
+    val etaSeconds: Long = 0L,
+    val outputPath: String? = null,
+    val mediaUri: String? = null,
+    val error: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val format: FormatOption? = null
+)
+
+enum class ThemeMode(val labelAr: String) {
+    DARK("داكن"),
+    LIGHT("فاتح"),
+    SYSTEM("تلقائي")
+}
+
+data class AppSettings(
+    val saveFolderName: String = "Downloads/RustDrop",
+    val defaultQuality: String = "1080p HD",
+    val concurrentConnections: Int = 4,
+    val autoPasteClipboard: Boolean = true,
+    val wifiOnly: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val cookies: String = "",
+    val preferredClient: String = "auto"
+)
+
+object Formatters {
+    fun formatBytes(bytes: Long): String {
+        if (bytes <= 0L) return "—"
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        val gb = mb * 1024.0
+        return when {
+            bytes >= gb -> String.format("%.2f GB", bytes / gb)
+            bytes >= mb -> if (bytes >= 100 * mb) {
+                String.format("%.0f MB", bytes / mb)
+            } else {
+                String.format("%.1f MB", bytes / mb)
+            }
+            bytes >= kb -> String.format("%.0f KB", bytes / kb)
+            else -> "$bytes B"
+        }
+    }
+
+    fun formatSpeed(bps: Long): String {
+        if (bps <= 0L) return ""
+        val mb = 1024.0 * 1024.0
+        val kb = 1024.0
+        return when {
+            bps >= mb -> String.format("%.1f MB/s", bps / mb)
+            bps >= kb -> String.format("%.0f KB/s", bps / kb)
+            else -> "$bps B/s"
+        }
+    }
+
+    fun formatDuration(seconds: Long): String {
+        if (seconds <= 0L) return ""
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
+        else String.format("%d:%02d", m, s)
+    }
+
+    fun sanitizeFileName(raw: String): String {
+        return raw.replace(Regex("[\\\\/:*?\"<>|\\n\\r\\t]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+            .take(80)
+            .ifBlank { "RustDrop_${System.currentTimeMillis()}" }
+    }
+}

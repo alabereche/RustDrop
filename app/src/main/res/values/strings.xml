@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RustDrop</string>
+    <string name="notification_channel_name">التحميلات النشطة</string>
+    <string name="notification_channel_desc">إشعارات تقدم تحميل الفيديوهات والصوت</string>
+</resources>

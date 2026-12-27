@@ -1,0 +1,34 @@
+[package]
+name = "rustdrop_core"
+version = "1.0.0"
+edition = "2021"
+description = "Pure Rust YouTube & direct media extraction and high-speed chunked download engine for Android"
+
+[lib]
+name = "rustdrop_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream", "gzip", "deflate"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+url = "2.5"
+regex = "1.11"
+thiserror = "2.0"
+futures-util = "0.3"
+rand = "0.8"
+once_cell = "1.20"
+percent-encoding = "2.3"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+android_logger = "0.14"
+log = "0.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"

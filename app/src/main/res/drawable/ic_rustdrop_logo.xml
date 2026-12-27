@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Subtle Rust-inspired gear teeth -->
+    <path android:pathData="M24,25 C17.9,25 13,29.9 13,36 C13,37 13.1,38 13.4,38.9 L10.8,39.7 L11.8,42.6 L14.5,41.8 C15.2,42.8 16.1,43.7 17.2,44.4 L16.2,46.9 L19,48 L20.1,45.5 C21.3,45.8 22.6,46 24,46 C25.4,46 26.7,45.8 27.9,45.5 L29,48 L31.8,46.9 L30.8,44.4 C31.9,43.7 32.8,42.8 33.5,41.8 L36.2,42.6 L37.2,39.7 L34.6,38.9 C34.9,38 35,37 35,36 C35,29.9 30.1,25 24,25 Z M24,41 C21.2,41 19,38.8 19,36 C19,33.2 21.2,31 24,31 C26.8,31 29,33.2 29,36 C29,38.8 26.8,41 24,41 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="12"
+                android:startY="25"
+                android:endX="36"
+                android:endY="48"
+                android:type="linear">
+                <item android:color="#FF3B5C" android:offset="0" />
+                <item android:color="#FF5E3A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Clean bold downward arrow (cut into gear) -->
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M20.5,6 L27.5,6 L27.5,20.5 L34.5,20.5 L24,33.5 L13.5,20.5 L20.5,20.5 Z" />
+    <path android:pathData="M21,7 L27,7 L27,21.5 L33,21.5 L24,32.5 L15,21.5 L21,21.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="15"
+                android:startY="7"
+                android:endX="33"
+                android:endY="32.5"
+                android:type="linear">
+                <item android:color="#FF3B5C" android:offset="0" />
+                <item android:color="#FF5E3A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

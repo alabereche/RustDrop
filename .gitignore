@@ -1,0 +1,10 @@
+rust-core/target/
+.gradle/
+build/
+app/build/
+local.properties
+*.jks
+*.keystore
+keystore.properties
+.DS_Store
+*.apk

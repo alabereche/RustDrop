@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Gear arc base -->
+    <path android:pathData="M54,47 C41.8,47 32,56.8 32,69 C32,71 32.3,73 32.8,74.8 L27.6,76.4 L29.6,82.2 L35,80.6 C36.4,82.6 38.2,84.4 40.4,85.8 L38.4,90.8 L44,93 L46.2,88 C48.6,88.6 51.2,89 54,89 C56.8,89 59.4,88.6 61.8,88 L64,93 L69.6,90.8 L67.6,85.8 C69.8,84.4 71.6,82.6 73,80.6 L78.4,82.2 L80.4,76.4 L75.2,74.8 C75.7,73 76,71 76,69 C76,56.8 66.2,47 54,47 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="47"
+                android:endX="78"
+                android:endY="93"
+                android:type="linear">
+                <item android:color="#FF3B5C" android:offset="0" />
+                <item android:color="#FF5E3A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Inner cutout circle -->
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M54,58 A11,11 0 1,0 54,80 A11,11 0 1,0 54,58 Z" />
+    <!-- Downward arrow cutout + fill -->
+    <path
+        android:fillColor="#0B0D10"
+        android:pathData="M45,24 L63,24 L63,46 L75,46 L54,71 L33,46 L45,46 Z" />
+    <path android:pathData="M47,26 L61,26 L61,48 L71,48 L54,68 L37,48 L47,48 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="37"
+                android:startY="26"
+                android:endX="71"
+                android:endY="68"
+                android:type="linear">
+                <item android:color="#FF3B5C" android:offset="0" />
+                <item android:color="#FF5E3A" android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
