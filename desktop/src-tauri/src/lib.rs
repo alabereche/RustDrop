@@ -643,7 +643,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.3.2".to_string(),
+        app_version: "1.4.0".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -1243,6 +1243,150 @@ fn remove_managed_ffmpeg() -> Result<(), String> {
     res
 }
 
+fn default_torrent_settings() -> rustdrop_core::torrent::TorrentSettings {
+    let dl_dir = PathBuf::from(load_settings_internal().download_dir).join("Torrents");
+    let state_dir = data_dir_path().join("torrent_state");
+    rustdrop_core::torrent::TorrentSettings {
+        output_dir: dl_dir.to_string_lossy().to_string(),
+        state_dir: state_dir.to_string_lossy().to_string(),
+        ..Default::default()
+    }
+}
+
+fn unwrap_core_api_json(raw: &str) -> Result<Value, String> {
+    let v: Value = serde_json::from_str(raw).map_err(|e| format!("استجابة غير صالحة: {e}"))?;
+    if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        Ok(v.get("data").cloned().unwrap_or(Value::Null))
+    } else {
+        Err(v
+            .get("error")
+            .and_then(|x| x.as_str())
+            .unwrap_or("حدث خطأ في محرك التورنت")
+            .to_string())
+    }
+}
+
+#[tauri::command]
+async fn torrent_init() -> Result<Value, String> {
+    let cfg = default_torrent_settings();
+    let cfg_json = serde_json::to_string(&cfg).map_err(|e| e.to_string())?;
+    let raw = tokio::task::spawn_blocking(move || rustdrop_core::torrent_init_json(&cfg_json))
+        .await
+        .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_inspect(source: String) -> Result<Value, String> {
+    let cfg_json = serde_json::to_string(&default_torrent_settings()).map_err(|e| e.to_string())?;
+    let raw = tokio::task::spawn_blocking(move || {
+        let _ = rustdrop_core::torrent_init_json(&cfg_json);
+        rustdrop_core::torrent_inspect_json(&source)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_add(
+    source: String,
+    output_dir: Option<String>,
+    only_files: Option<Vec<usize>>,
+    force_start: bool,
+) -> Result<Value, String> {
+    let def_cfg = default_torrent_settings();
+    let cfg_json = serde_json::to_string(&def_cfg).map_err(|e| e.to_string())?;
+    let target_dir = output_dir
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| def_cfg.output_dir.clone());
+    let req_json = serde_json::json!({
+        "source": source,
+        "output_dir": target_dir,
+        "only_files": only_files,
+        "force_start": force_start,
+    })
+    .to_string();
+
+    let raw = tokio::task::spawn_blocking(move || {
+        let _ = rustdrop_core::torrent_init_json(&cfg_json);
+        rustdrop_core::torrent_add_json(&req_json)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+fn torrent_list() -> Result<Value, String> {
+    let raw = rustdrop_core::torrent_list_json();
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_pause(id: usize) -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(move || rustdrop_core::torrent_pause_json(id))
+        .await
+        .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_resume(id: usize, force_start: bool) -> Result<Value, String> {
+    let raw =
+        tokio::task::spawn_blocking(move || rustdrop_core::torrent_resume_json(id, force_start))
+            .await
+            .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_update_files(id: usize, only_files: Vec<usize>) -> Result<Value, String> {
+    let files_json = serde_json::to_string(&only_files).map_err(|e| e.to_string())?;
+    let raw = tokio::task::spawn_blocking(move || {
+        rustdrop_core::torrent_update_files_json(id, &files_json)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_delete(id: usize, delete_files: bool) -> Result<Value, String> {
+    let raw =
+        tokio::task::spawn_blocking(move || rustdrop_core::torrent_delete_json(id, delete_files))
+            .await
+            .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+fn torrent_get_settings() -> rustdrop_core::torrent::TorrentSettings {
+    let cur = rustdrop_core::torrent::get_settings();
+    if cur.state_dir.is_empty() {
+        default_torrent_settings()
+    } else {
+        cur
+    }
+}
+
+#[tauri::command]
+fn torrent_save_settings(
+    settings: rustdrop_core::torrent::TorrentSettings,
+) -> Result<Value, String> {
+    let mut cfg = settings;
+    let def = default_torrent_settings();
+    if cfg.output_dir.trim().is_empty() {
+        cfg.output_dir = def.output_dir;
+    }
+    if cfg.state_dir.trim().is_empty() {
+        cfg.state_dir = def.state_dir;
+    }
+    let cfg_json = serde_json::to_string(&cfg).map_err(|e| e.to_string())?;
+    let raw = rustdrop_core::torrent_update_settings_json(&cfg_json);
+    unwrap_core_api_json(&raw)
+}
+
 fn init_app_data_dir_only(app: &AppHandle) -> PathBuf {
     let dir = app
         .path()
@@ -1371,7 +1515,17 @@ pub fn run() {
             start_ffmpeg_install,
             get_ffmpeg_install_state,
             cancel_ffmpeg_install,
-            remove_managed_ffmpeg
+            remove_managed_ffmpeg,
+            torrent_init,
+            torrent_inspect,
+            torrent_add,
+            torrent_list,
+            torrent_pause,
+            torrent_resume,
+            torrent_update_files,
+            torrent_delete,
+            torrent_get_settings,
+            torrent_save_settings
         ])
         .run(tauri::generate_context!())
         .expect("error while running RustDrop desktop");

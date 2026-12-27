@@ -24,10 +24,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Hub
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -212,6 +214,7 @@ fun GradientActionButton(
 fun RustDropBottomBar(
     selectedTab: NavTab,
     activeCount: Int,
+    activeTorrentCount: Int = 0,
     onSelect: (NavTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -283,6 +286,14 @@ fun RustDropBottomBar(
                 icon = if (selectedTab == NavTab.DOWNLOADS) Icons.Rounded.Download else Icons.Outlined.Download,
                 badgeCount = activeCount,
                 onClick = { onSelect(NavTab.DOWNLOADS) },
+                modifier = Modifier.weight(1f)
+            )
+            BottomNavItem(
+                label = "التورنت",
+                selected = selectedTab == NavTab.TORRENT,
+                icon = if (selectedTab == NavTab.TORRENT) Icons.Rounded.Hub else Icons.Outlined.Hub,
+                badgeCount = activeTorrentCount,
+                onClick = { onSelect(NavTab.TORRENT) },
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(

@@ -195,6 +195,67 @@ data class AppSettings(
     val preferredClient: String = "auto"
 )
 
+@Serializable
+data class TorrentSettings(
+    @SerialName("upload_limit_kbps") val uploadLimitKbps: Int = 20,
+    @SerialName("download_limit_kbps") val downloadLimitKbps: Int = 0,
+    @SerialName("stop_seeding_on_complete") val stopSeedingOnComplete: Boolean = true,
+    @SerialName("max_active_torrents") val maxActiveTorrents: Int = 2,
+    @SerialName("output_dir") val outputDir: String = "",
+    @SerialName("state_dir") val stateDir: String = ""
+)
+
+@Serializable
+data class TorrentFileEntry(
+    val index: Int = 0,
+    val name: String = "",
+    val path: String = "",
+    @SerialName("size_bytes") val sizeBytes: Long = 0L,
+    @SerialName("downloaded_bytes") val downloadedBytes: Long = 0L,
+    val selected: Boolean = true
+)
+
+@Serializable
+data class TorrentPreview(
+    @SerialName("info_hash") val infoHash: String = "",
+    val name: String = "",
+    @SerialName("total_bytes") val totalBytes: Long = 0L,
+    val files: List<TorrentFileEntry> = emptyList(),
+    @SerialName("source_type") val sourceType: String = "magnet",
+    val source: String = ""
+)
+
+@Serializable
+data class TorrentItemSnapshot(
+    val id: Int = 0,
+    @SerialName("info_hash") val infoHash: String = "",
+    val name: String = "",
+    val state: String = "initializing",
+    @SerialName("state_label") val stateLabel: String = "",
+    val progress: Float = 0f,
+    @SerialName("downloaded_bytes") val downloadedBytes: Long = 0L,
+    @SerialName("total_bytes") val totalBytes: Long = 0L,
+    @SerialName("uploaded_bytes") val uploadedBytes: Long = 0L,
+    @SerialName("down_speed_bps") val downSpeedBps: Long = 0L,
+    @SerialName("up_speed_bps") val upSpeedBps: Long = 0L,
+    @SerialName("peers_live") val peersLive: Long = 0L,
+    @SerialName("peers_seen") val peersSeen: Long = 0L,
+    @SerialName("eta_seconds") val etaSeconds: Long = 0L,
+    @SerialName("force_started") val forceStarted: Boolean = false,
+    val finished: Boolean = false,
+    @SerialName("output_folder") val outputFolder: String = "",
+    val error: String? = null,
+    val files: List<TorrentFileEntry> = emptyList()
+)
+
+@Serializable
+data class AddTorrentRequest(
+    val source: String,
+    @SerialName("output_dir") val outputDir: String? = null,
+    @SerialName("only_files") val onlyFiles: List<Int>? = null,
+    @SerialName("force_start") val forceStart: Boolean = false
+)
+
 object Formatters {
     fun formatBytes(bytes: Long): String {
         if (bytes <= 0L) return "—"

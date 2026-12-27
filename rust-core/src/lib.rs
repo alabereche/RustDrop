@@ -9,6 +9,7 @@ pub mod models;
 pub mod platforms;
 pub mod remote_config;
 pub mod session;
+pub mod torrent;
 pub mod url_parser;
 
 use models::{ApiResponse, DownloadRequest, ResolveOptions};
@@ -28,7 +29,7 @@ pub fn runtime() -> &'static Runtime {
 }
 
 pub fn engine_version() -> &'static str {
-    "Rust Core • v1.2.1"
+    "Rust Core • v1.4.0"
 }
 
 pub fn resolve_url_json(url: &str, options_json: &str) -> String {
@@ -167,11 +168,104 @@ pub fn refresh_remote_config_json(cache_path: &str) -> String {
     }
 }
 
+pub fn torrent_init_json(settings_json: &str) -> String {
+    let cfg: torrent::TorrentSettings = match serde_json::from_str(settings_json) {
+        Ok(c) => c,
+        Err(e) => {
+            return serde_json::to_string(&ApiResponse::<()>::err("INVALID_CFG", e.to_string()))
+                .unwrap_or_default();
+        }
+    };
+    match runtime().block_on(torrent::init_session(cfg)) {
+        Ok(s) => serde_json::to_string(&ApiResponse::success(s)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_inspect_json(source: &str) -> String {
+    match runtime().block_on(torrent::inspect_torrent(source)) {
+        Ok(preview) => serde_json::to_string(&ApiResponse::success(preview)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_add_json(req_json: &str) -> String {
+    let req: torrent::AddTorrentRequest = match serde_json::from_str(req_json) {
+        Ok(r) => r,
+        Err(e) => {
+            return serde_json::to_string(&ApiResponse::<()>::err("INVALID_REQ", e.to_string()))
+                .unwrap_or_default();
+        }
+    };
+    match runtime().block_on(torrent::add_torrent(req)) {
+        Ok(item) => serde_json::to_string(&ApiResponse::success(item)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_list_json() -> String {
+    serde_json::to_string(&ApiResponse::success(torrent::list_torrents())).unwrap_or_default()
+}
+
+pub fn torrent_pause_json(id: usize) -> String {
+    match runtime().block_on(torrent::pause_torrent(id)) {
+        Ok(()) => serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_resume_json(id: usize, force_start: bool) -> String {
+    match runtime().block_on(torrent::resume_torrent(id, force_start)) {
+        Ok(()) => serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_update_files_json(id: usize, files_json: &str) -> String {
+    let files: Vec<usize> = match serde_json::from_str(files_json) {
+        Ok(f) => f,
+        Err(e) => {
+            return serde_json::to_string(&ApiResponse::<()>::err("INVALID_FILES", e.to_string()))
+                .unwrap_or_default();
+        }
+    };
+    match runtime().block_on(torrent::update_torrent_files(id, files)) {
+        Ok(()) => serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_delete_json(id: usize, delete_files: bool) -> String {
+    match runtime().block_on(torrent::delete_torrent(id, delete_files)) {
+        Ok(()) => serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_update_settings_json(settings_json: &str) -> String {
+    let cfg: torrent::TorrentSettings = match serde_json::from_str(settings_json) {
+        Ok(c) => c,
+        Err(e) => {
+            return serde_json::to_string(&ApiResponse::<()>::err("INVALID_CFG", e.to_string()))
+                .unwrap_or_default();
+        }
+    };
+    let saved = torrent::update_settings(cfg);
+    serde_json::to_string(&ApiResponse::success(saved)).unwrap_or_default()
+}
+
 #[cfg(target_os = "android")]
 mod android_jni {
     use super::*;
     use jni::objects::{JClass, JString};
-    use jni::sys::{jint, jstring};
+    use jni::sys::{jboolean, jint, jstring};
     use jni::JNIEnv;
 
     fn get_str(env: &mut JNIEnv, input: &JString) -> String {
@@ -344,6 +438,118 @@ mod android_jni {
         let p = get_str(&mut env, &cache_path);
         let out = std::panic::catch_unwind(|| refresh_remote_config_json(&p))
             .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر تحديث العملاء"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentInit(
+        mut env: JNIEnv,
+        _class: JClass,
+        settings_json: JString,
+    ) -> jstring {
+        let s = get_str(&mut env, &settings_json);
+        let out = std::panic::catch_unwind(|| torrent_init_json(&s))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر تهيئة التورنت"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentInspect(
+        mut env: JNIEnv,
+        _class: JClass,
+        source: JString,
+    ) -> jstring {
+        let s = get_str(&mut env, &source);
+        let out = std::panic::catch_unwind(|| torrent_inspect_json(&s))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر فحص التورنت"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentAdd(
+        mut env: JNIEnv,
+        _class: JClass,
+        req_json: JString,
+    ) -> jstring {
+        let r = get_str(&mut env, &req_json);
+        let out = std::panic::catch_unwind(|| torrent_add_json(&r))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر إضافة التورنت"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentList(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(torrent_list_json)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر جلب قائمة التورنت"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentPause(
+        env: JNIEnv,
+        _class: JClass,
+        id: jint,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(|| torrent_pause_json(id.max(0) as usize))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر الإيقاف"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentResume(
+        env: JNIEnv,
+        _class: JClass,
+        id: jint,
+        force_start: jboolean,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(|| {
+            torrent_resume_json(id.max(0) as usize, force_start != 0)
+        })
+        .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر الاستئناف"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentUpdateFiles(
+        mut env: JNIEnv,
+        _class: JClass,
+        id: jint,
+        files_json: JString,
+    ) -> jstring {
+        let fj = get_str(&mut env, &files_json);
+        let out = std::panic::catch_unwind(|| {
+            torrent_update_files_json(id.max(0) as usize, &fj)
+        })
+        .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر تحديث الملفات"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentDelete(
+        env: JNIEnv,
+        _class: JClass,
+        id: jint,
+        delete_files: jboolean,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(|| {
+            torrent_delete_json(id.max(0) as usize, delete_files != 0)
+        })
+        .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر الحذف"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentUpdateSettings(
+        mut env: JNIEnv,
+        _class: JClass,
+        settings_json: JString,
+    ) -> jstring {
+        let s = get_str(&mut env, &settings_json);
+        let out = std::panic::catch_unwind(|| torrent_update_settings_json(&s))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر حفظ الإعدادات"}"#.into());
         ret_str(&env, &out)
     }
 }

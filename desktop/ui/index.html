@@ -32,7 +32,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.3.2</span>
+        <span class="version-pill">v1.4.0</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
@@ -77,6 +77,14 @@
             <span class="nav-badge" id="nav-dl-badge" hidden>0</span>
           </button>
 
+          <button type="button" class="nav-item" data-view="torrent">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
+            </span>
+            <span class="nav-label">التورنت</span>
+            <span class="nav-badge" id="nav-torrent-badge" hidden>0</span>
+          </button>
+
           <button type="button" class="nav-item" data-view="converter">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.3 6.3"/><path d="M12 12 5.7 18.3"/></svg>
@@ -98,7 +106,7 @@
         <div class="engine-card neu-well">
           <div class="engine-row">
             <span class="status-dot ok" id="engine-dot" aria-hidden="true"></span>
-            <strong id="sidebar-engine-ver">Rust Core • v1.3.2</strong>
+            <strong id="sidebar-engine-ver">Rust Core • v1.4.0</strong>
           </div>
           <div class="engine-sub">
             <span id="sidebar-config-label">العملاء: built-in</span>
@@ -261,6 +269,62 @@
           </div>
         </section>
 
+        <!-- TORRENT VIEW (Pure-Rust librqbit + Smart Low-Upload) -->
+        <section class="view" id="view-torrent" aria-labelledby="torrent-heading" hidden>
+          <div class="view-header">
+            <div>
+              <h1 id="torrent-heading" class="page-title">التورنت الذكي</h1>
+              <p class="page-subtitle">محرك BitTorrent نقي بلغة Rust مع اختيار الملفات قبل البدء، استكمال، بدء إجباري، ورفع خفيف تلقائي.</p>
+            </div>
+            <button type="button" class="glass-chip action-chip" id="btn-torrent-settings-jump">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+              <span id="torrent-policy-pill">الرفع الذكي: 20 KB/s</span>
+            </button>
+          </div>
+
+          <div class="hero-card glass-panel" id="torrent-drop-zone">
+            <form id="torrent-form" class="resolve-form" novalidate>
+              <label for="torrent-input" class="sr-only">رابط Magnet</label>
+              <div class="url-well neu-well">
+                <span class="well-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
+                </span>
+                <input
+                  id="torrent-input"
+                  type="text"
+                  dir="ltr"
+                  autocomplete="off"
+                  spellcheck="false"
+                  placeholder="magnet:?xt=urn:btih:... أو اختر ملف .torrent"
+                />
+                <button type="button" class="well-action" id="btn-clear-torrent" aria-label="مسح الرابط" hidden>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+                </button>
+                <button type="button" class="well-paste glass-chip" id="btn-paste-torrent">
+                  <span>لصق</span>
+                </button>
+                <button type="button" class="well-paste glass-chip" id="btn-pick-torrent">
+                  <span>ملف .torrent</span>
+                </button>
+              </div>
+              <button type="submit" class="btn-glow" id="btn-inspect-torrent">
+                <span class="btn-spinner" aria-hidden="true" hidden></span>
+                <span id="btn-inspect-torrent-label">فحص التورنت</span>
+              </button>
+            </form>
+            <div class="error-inline" id="torrent-error" role="alert" hidden></div>
+          </div>
+
+          <div class="downloads-list" id="torrent-list"></div>
+          <div class="empty-state glass-panel" id="torrent-empty">
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
+            </div>
+            <h2>لا توجد مهام تورنت حالياً</h2>
+            <p>أضف رابط magnet أو ملف .torrent لعرض قائمة الملفات واختيار ما تريد تنزيله فقط.</p>
+          </div>
+        </section>
+
         <!-- CONVERTER VIEW (Smart Radial Format Wheel) -->
         <section class="view" id="view-converter" aria-labelledby="converter-heading" hidden>
           <div class="view-header">
@@ -391,7 +455,7 @@
               <div class="status-list">
                 <div class="status-item neu-well">
                   <span>إصدار المحرّك</span>
-                  <strong id="setting-engine-ver">Rust Core • v1.3.2</strong>
+                  <strong id="setting-engine-ver">Rust Core • v1.4.0</strong>
                 </div>
                 <div class="status-item neu-well">
                   <span>قاعدة العملاء السحابية</span>
@@ -411,6 +475,38 @@
               <p class="card-desc small" id="ffmpeg-hint" hidden>
                 اختياري: يتيح لك زر «تثبيت FFmpeg» اختيار النسخة الخفيفة (~114 MB) أو الكاملة (~198 MB) أو التثبيت عبر Windows.
               </p>
+            </div>
+
+            <!-- Torrent Smart Low-Upload Settings -->
+            <div class="settings-card glass-panel full-span" id="torrent-settings-card">
+              <div class="setting-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">إعدادات التورنت (الرفع الذكي الخفيف)</h2>
+                  <p class="card-desc">تحكّم كامل بسرعة الرفع والتنزيل وعدد المهام المتزامنة لتوفير باقة الإنترنت والبطارية.</p>
+                </div>
+                <button type="button" class="btn-primary-sm" id="btn-save-torrent-settings">حفظ إعدادات التورنت</button>
+              </div>
+              <div class="torrent-settings-grid">
+                <div class="field-group">
+                  <label for="tr-upload-limit">حد سرعة الرفع (KB/s) — 0 غير محدود</label>
+                  <input type="number" id="tr-upload-limit" min="0" max="100000" step="5" value="20" class="neu-input-sm wide" dir="ltr" />
+                </div>
+                <div class="field-group">
+                  <label for="tr-download-limit">حد سرعة التنزيل (KB/s) — 0 غير محدود</label>
+                  <input type="number" id="tr-download-limit" min="0" max="500000" step="50" value="0" class="neu-input-sm wide" dir="ltr" />
+                </div>
+                <div class="field-group">
+                  <label for="tr-max-active">أقصى عدد تورنت نشط (بدون Force Start)</label>
+                  <input type="number" id="tr-max-active" min="1" max="10" step="1" value="2" class="neu-input-sm wide" dir="ltr" />
+                </div>
+              </div>
+              <div class="setting-row toggle-row">
+                <div>
+                  <label for="tr-stop-seeding">إيقاف الرفع تلقائياً عند 100%</label>
+                  <span class="hint">يُوقف مشاركة الملف تلقائياً (0 KB/s رفع) بمجرد اكتمال التنزيل، إلا إذا ضغطت «بدء إجباري».</span>
+                </div>
+                <input type="checkbox" id="tr-stop-seeding" class="apple-switch" checked />
+              </div>
             </div>
 
             <!-- Windows Explorer Context Menu -->
@@ -638,6 +734,66 @@
         <button type="button" class="btn-glow" id="btn-ff-start">
           <span>تثبيت النسخة المحددة</span>
         </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Torrent File Selection & Edit Dialog -->
+  <dialog id="torrent-preview-dialog" class="glass-dialog wide" closedby="any" aria-labelledby="tp-title">
+    <div class="dialog-shell">
+      <div class="dialog-top">
+        <div style="min-width:0;">
+          <h1 id="tp-title" class="dialog-heading">اختيار ملفات التورنت</h1>
+          <p id="tp-subtitle" class="dialog-sub" dir="ltr">—</p>
+        </div>
+        <button type="button" class="icon-btn-sm close-x" id="tp-close" aria-label="إغلاق">✕</button>
+      </div>
+
+      <div class="pl-toolbar">
+        <span class="mini-pill" id="tp-hash-badge" dir="ltr">—</span>
+        <div class="btn-row" style="gap:8px;">
+          <button type="button" class="link-btn" id="btn-tp-select-all">تحديد الكل</button>
+          <button type="button" class="link-btn" id="btn-tp-deselect-all">إلغاء الكل</button>
+        </div>
+      </div>
+
+      <div class="pl-items scroller" id="tp-files-list"></div>
+
+      <div class="setting-row toggle-row tp-force-row" id="tp-force-row">
+        <div>
+          <label for="tp-force-start">بدء إجباري (Force Start)</label>
+          <span class="hint">تجاوز حد المهام المتزامنة وبدء التحميل فوراً.</span>
+        </div>
+        <input type="checkbox" id="tp-force-start" class="apple-switch" />
+      </div>
+
+      <div class="dialog-footer">
+        <span class="qd-note" id="tp-summary">تم تحديد 0 ملف</span>
+        <button type="button" class="btn-glow" id="btn-tp-confirm">
+          <span id="btn-tp-confirm-label">بدء التحميل</span>
+        </button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Torrent Delete Confirmation Dialog -->
+  <dialog id="torrent-delete-dialog" class="glass-dialog" closedby="any" aria-labelledby="td-title">
+    <div class="dialog-shell" style="gap:14px;">
+      <div class="dialog-top">
+        <h1 id="td-title" class="dialog-heading">حذف التورنت</h1>
+        <button type="button" class="icon-btn-sm close-x" id="td-close" aria-label="إغلاق">✕</button>
+      </div>
+      <p class="card-desc" id="td-name">—</p>
+      <label class="pl-row" style="cursor:pointer;">
+        <input type="checkbox" id="td-delete-files" />
+        <div class="pl-row-info">
+          <strong>حذف الملفات المحمّلة من القرص أيضاً</strong>
+          <span>إذا لم تحدد هذا الخيار سيتم حذف المهمة من القائمة فقط.</span>
+        </div>
+      </label>
+      <div class="dialog-footer">
+        <button type="button" class="glass-chip action-chip" id="btn-td-cancel">إلغاء</button>
+        <button type="button" class="btn-glow" id="btn-td-confirm">تأكيد الحذف</button>
       </div>
     </div>
   </dialog>

@@ -28,16 +28,23 @@ import com.rustdrop.app.data.PlaylistItem
 import com.rustdrop.app.data.ResolveOptions
 import com.rustdrop.app.data.ResolveResult
 import com.rustdrop.app.data.SettingsStore
+import com.rustdrop.app.data.AddTorrentRequest
 import com.rustdrop.app.data.ThemeMode
+import com.rustdrop.app.data.TorrentItemSnapshot
+import com.rustdrop.app.data.TorrentPreview
+import com.rustdrop.app.data.TorrentSettings
 import com.rustdrop.app.engine.AudioPlayerManager
 import com.rustdrop.app.engine.DownloadService
 import com.rustdrop.app.engine.MediaMuxerHelper
 import com.rustdrop.app.engine.MiniPlayerState
 import com.rustdrop.app.engine.VaultAuthHelper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -45,7 +52,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.UUID
 
-enum class NavTab { HOME, DOWNLOADS, SETTINGS }
+enum class NavTab { HOME, DOWNLOADS, TORRENT, SETTINGS }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val json = Json {
@@ -89,6 +96,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isRefreshingConfig = MutableStateFlow(false)
     val isRefreshingConfig: StateFlow<Boolean> = _isRefreshingConfig.asStateFlow()
 
+    // Pure-Rust BitTorrent state
+    private val _magnetInput = MutableStateFlow("")
+    val magnetInput: StateFlow<String> = _magnetInput.asStateFlow()
+
+    private val _isInspectingTorrent = MutableStateFlow(false)
+    val isInspectingTorrent: StateFlow<Boolean> = _isInspectingTorrent.asStateFlow()
+
+    private val _torrentError = MutableStateFlow<String?>(null)
+    val torrentError: StateFlow<String?> = _torrentError.asStateFlow()
+
+    private val _torrents = MutableStateFlow<List<TorrentItemSnapshot>>(emptyList())
+    val torrents: StateFlow<List<TorrentItemSnapshot>> = _torrents.asStateFlow()
+
+    private val _torrentSettings = MutableStateFlow(TorrentSettings())
+    val torrentSettings: StateFlow<TorrentSettings> = _torrentSettings.asStateFlow()
+
+    private val _torrentPreview = MutableStateFlow<TorrentPreview?>(null)
+    val torrentPreview: StateFlow<TorrentPreview?> = _torrentPreview.asStateFlow()
+
+    private val _editingTorrent = MutableStateFlow<TorrentItemSnapshot?>(null)
+    val editingTorrent: StateFlow<TorrentItemSnapshot?> = _editingTorrent.asStateFlow()
+
+    @Volatile
+    private var torrentReady = false
+    private var torrentPollJob: Job? = null
+
     private var lastAutoPasted: String = ""
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -99,11 +132,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     val engineVersion: String by lazy {
-        runCatching { RustBridge.nativeEngineVersion() }.getOrDefault("Rust Core • v1.2.0")
+        runCatching { RustBridge.nativeEngineVersion() }.getOrDefault("Rust Core • v1.4.0")
     }
 
     fun selectTab(tab: NavTab) {
         _selectedTab.value = tab
+        if (tab == NavTab.TORRENT) {
+            ensureTorrentReady()
+        }
     }
 
     fun updateUrl(value: String) {
@@ -158,6 +194,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun handleIncomingShareText(shared: String) {
         val cleaned = shared.trim()
         if (cleaned.isEmpty()) return
+        if (cleaned.lowercase().startsWith("magnet:?")) {
+            _magnetInput.value = cleaned
+            _selectedTab.value = NavTab.TORRENT
+            inspectTorrentSource(cleaned)
+            return
+        }
         _urlInput.value = cleaned
         _selectedTab.value = NavTab.HOME
         analyzeUrl(cleaned)
@@ -198,7 +240,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun analyzeUrl(rawInput: String = _urlInput.value) {
         val input = rawInput.trim()
         if (input.isEmpty()) {
-            _errorMessage.value = "الرجاء لصق رابط فيديو أولاً"
+            _errorMessage.value = "الرجاء لصق رابط فيديو أو magnet أولاً"
+            return
+        }
+        if (input.lowercase().startsWith("magnet:?")) {
+            _magnetInput.value = input
+            _selectedTab.value = NavTab.TORRENT
+            inspectTorrentSource(input)
             return
         }
         if (_isAnalyzing.value) return
@@ -562,7 +610,307 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ===== Pure-Rust BitTorrent Actions =====
+    private fun defaultTorrentDirs(): Pair<String, String> {
+        val ctx = getApplication<Application>()
+        val baseOut = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS
+        )
+        val outDir = File(File(baseOut, "RustDrop"), "Torrents")
+        if (!outDir.exists()) outDir.mkdirs()
+        // Fallback to app-specific external downloads if public dir isn't writable on scoped storage
+        val usableOut = if (outDir.exists() && outDir.canWrite()) {
+            outDir
+        } else {
+            File(ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "Torrents").also {
+                it.mkdirs()
+            }
+        }
+        val stateDir = File(ctx.filesDir, "torrent_state").also { it.mkdirs() }
+        return usableOut.absolutePath to stateDir.absolutePath
+    }
+
+    fun updateMagnetInput(value: String) {
+        _magnetInput.value = value
+        _torrentError.value = null
+    }
+
+    fun dismissTorrentSheet() {
+        _torrentPreview.value = null
+        _editingTorrent.value = null
+    }
+
+    fun openTorrentEditSheet(item: TorrentItemSnapshot) {
+        _editingTorrent.value = item
+    }
+
+    fun ensureTorrentReady() {
+        if (!RustBridge.isLoaded) return
+        if (torrentReady) {
+            startTorrentPolling()
+            return
+        }
+        viewModelScope.launch {
+            val (outDir, stateDir) = defaultTorrentDirs()
+            val initCfg = _torrentSettings.value.copy(outputDir = outDir, stateDir = stateDir)
+            val cfgJson = json.encodeToString(initCfg)
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentInit(cfgJson) }
+                    .getOrElse { """{"ok":false,"error":"${it.message}"}""" }
+            }
+            val parsed = runCatching { json.decodeFromString<ApiResponse<TorrentSettings>>(raw) }.getOrNull()
+            if (parsed?.ok == true && parsed.data != null) {
+                _torrentSettings.value = parsed.data
+                torrentReady = true
+                refreshTorrentsOnce()
+                startTorrentPolling()
+            } else {
+                _torrentError.value = parsed?.error ?: "تعذّر تهيئة محرك التورنت"
+            }
+        }
+    }
+
+    private fun startTorrentPolling() {
+        if (torrentPollJob?.isActive == true) return
+        torrentPollJob = viewModelScope.launch {
+            while (isActive) {
+                if (torrentReady) {
+                    refreshTorrentsOnce()
+                }
+                delay(1000L)
+            }
+        }
+    }
+
+    private suspend fun refreshTorrentsOnce() {
+        val raw = withContext(Dispatchers.IO) {
+            runCatching { RustBridge.nativeTorrentList() }.getOrDefault("")
+        }
+        val parsed = runCatching {
+            json.decodeFromString<ApiResponse<List<TorrentItemSnapshot>>>(raw)
+        }.getOrNull()
+        if (parsed?.ok == true && parsed.data != null) {
+            _torrents.value = parsed.data
+        }
+    }
+
+    fun pasteMagnetFromClipboard() {
+        runCatching {
+            val ctx = getApplication<Application>()
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val text = cm?.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                _magnetInput.value = text
+                _torrentError.value = null
+                if (text.lowercase().startsWith("magnet:?")) {
+                    inspectTorrentSource(text)
+                }
+            } else {
+                Toast.makeText(ctx, "الحافظة فارغة", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun handleTorrentFileUri(uri: Uri) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            _isInspectingTorrent.value = true
+            _torrentError.value = null
+            val maxBytes = 16L * 1024L * 1024L
+            val copiedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val tempFile = File(ctx.cacheDir, "picked_${System.currentTimeMillis()}.torrent")
+                    ctx.contentResolver.openInputStream(uri)?.use { input ->
+                        tempFile.outputStream().use { output ->
+                            val buf = ByteArray(16 * 1024)
+                            var total = 0L
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) {
+                                    tempFile.delete()
+                                    throw IllegalArgumentException("ملف .torrent كبير جداً (الحد الأقصى 16 MB)")
+                                }
+                                output.write(buf, 0, read)
+                            }
+                            if (total == 0L) {
+                                tempFile.delete()
+                                throw IllegalArgumentException("ملف .torrent فارغ")
+                            }
+                        }
+                    } ?: throw IllegalArgumentException("تعذّر قراءة الملف المحدد")
+                    tempFile.absolutePath
+                }
+            }
+            copiedPath.onSuccess { path ->
+                _selectedTab.value = NavTab.TORRENT
+                _isInspectingTorrent.value = false
+                inspectTorrentSource(path)
+            }.onFailure { err ->
+                _isInspectingTorrent.value = false
+                _torrentError.value = err.message ?: "تعذّر فتح ملف .torrent"
+            }
+        }
+    }
+
+    fun inspectTorrentSource(sourceRaw: String = _magnetInput.value) {
+        val source = sourceRaw.trim()
+        if (source.isEmpty()) {
+            _torrentError.value = "أدخل رابط magnet أو اختر ملف .torrent"
+            return
+        }
+        if (!RustBridge.isLoaded) {
+            _torrentError.value = "محرك Rust غير محمّل"
+            return
+        }
+        _isInspectingTorrent.value = true
+        _torrentError.value = null
+        viewModelScope.launch {
+            if (!torrentReady) {
+                val (outDir, stateDir) = defaultTorrentDirs()
+                val cfgJson = json.encodeToString(_torrentSettings.value.copy(outputDir = outDir, stateDir = stateDir))
+                val initRaw = withContext(Dispatchers.IO) {
+                    runCatching { RustBridge.nativeTorrentInit(cfgJson) }.getOrDefault("")
+                }
+                val initRes = runCatching { json.decodeFromString<ApiResponse<TorrentSettings>>(initRaw) }.getOrNull()
+                if (initRes?.ok == true && initRes.data != null) {
+                    _torrentSettings.value = initRes.data
+                    torrentReady = true
+                }
+            }
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentInspect(source) }
+                    .getOrElse { """{"ok":false,"error":"${it.message}"}""" }
+            }
+            _isInspectingTorrent.value = false
+            val parsed = runCatching { json.decodeFromString<ApiResponse<TorrentPreview>>(raw) }.getOrNull()
+            if (parsed?.ok == true && parsed.data != null) {
+                _torrentPreview.value = parsed.data
+                startTorrentPolling()
+            } else {
+                _torrentError.value = parsed?.error ?: "تعذّر جلب بيانات التورنت"
+            }
+        }
+    }
+
+    fun startTorrentDownload(preview: TorrentPreview, selectedIndices: List<Int>, forceStart: Boolean) {
+        val ctx = getApplication<Application>()
+        _torrentPreview.value = null
+        viewModelScope.launch {
+            val (outDir, _) = defaultTorrentDirs()
+            val req = AddTorrentRequest(
+                source = preview.source,
+                outputDir = outDir,
+                onlyFiles = selectedIndices.ifEmpty { null },
+                forceStart = forceStart
+            )
+            val reqJson = json.encodeToString(req)
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentAdd(reqJson) }
+                    .getOrElse { """{"ok":false,"error":"${it.message}"}""" }
+            }
+            val parsed = runCatching { json.decodeFromString<ApiResponse<TorrentItemSnapshot>>(raw) }.getOrNull()
+            if (parsed?.ok == true) {
+                Toast.makeText(
+                    ctx,
+                    if (forceStart) "بدأ التورنت فوراً (Force Start)!" else "تمت إضافة التورنت بنجاح!",
+                    Toast.LENGTH_SHORT
+                ).show()
+                refreshTorrentsOnce()
+                startTorrentPolling()
+            } else {
+                Toast.makeText(ctx, parsed?.error ?: "فشل بدء التورنت", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun updateTorrentSelectedFiles(id: Int, selectedIndices: List<Int>) {
+        val ctx = getApplication<Application>()
+        _editingTorrent.value = null
+        viewModelScope.launch {
+            val filesJson = json.encodeToString(selectedIndices)
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentUpdateFiles(id, filesJson) }.getOrDefault("")
+            }
+            val parsed = runCatching { json.decodeFromString<ApiResponse<Boolean>>(raw) }.getOrNull()
+            if (parsed?.ok == true) {
+                Toast.makeText(ctx, "تم تحديث الملفات المحددة", Toast.LENGTH_SHORT).show()
+                refreshTorrentsOnce()
+            } else {
+                Toast.makeText(ctx, parsed?.error ?: "فشل تحديث الملفات", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun pauseTorrent(id: Int) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { RustBridge.nativeTorrentPause(id) } }
+            refreshTorrentsOnce()
+        }
+    }
+
+    fun resumeTorrent(id: Int, forceStart: Boolean) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { RustBridge.nativeTorrentResume(id, forceStart) } }
+            if (forceStart) {
+                Toast.makeText(ctx, "تم تفعيل البدء الإجباري ⚡", Toast.LENGTH_SHORT).show()
+            }
+            refreshTorrentsOnce()
+        }
+    }
+
+    fun deleteTorrent(id: Int, deleteFiles: Boolean) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { runCatching { RustBridge.nativeTorrentDelete(id, deleteFiles) } }
+            Toast.makeText(
+                ctx,
+                if (deleteFiles) "تم حذف التورنت وملفاته" else "تم حذف التورنت من القائمة",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshTorrentsOnce()
+        }
+    }
+
+    fun openTorrentFolder(item: TorrentItemSnapshot) {
+        val ctx = getApplication<Application>()
+        Toast.makeText(ctx, "المجلد: ${item.outputFolder}", Toast.LENGTH_LONG).show()
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload%2FRustDrop%2FTorrents"), "vnd.android.document/directory")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }
+    }
+
+    fun saveTorrentSettings(next: TorrentSettings) {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val (outDir, stateDir) = defaultTorrentDirs()
+            val clean = next.copy(
+                outputDir = next.outputDir.ifBlank { outDir },
+                stateDir = next.stateDir.ifBlank { stateDir },
+                maxActiveTorrents = next.maxActiveTorrents.coerceIn(1, 10)
+            )
+            val cfgJson = json.encodeToString(clean)
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentUpdateSettings(cfgJson) }.getOrDefault("")
+            }
+            val parsed = runCatching { json.decodeFromString<ApiResponse<TorrentSettings>>(raw) }.getOrNull()
+            if (parsed?.ok == true && parsed.data != null) {
+                _torrentSettings.value = parsed.data
+                Toast.makeText(ctx, "تم حفظ إعدادات التورنت الذكي", Toast.LENGTH_SHORT).show()
+            } else {
+                _torrentSettings.value = clean
+            }
+        }
+    }
+
     override fun onCleared() {
+        torrentPollJob?.cancel()
         networkCallback?.let { cb ->
             runCatching {
                 val cm = getApplication<Application>().getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

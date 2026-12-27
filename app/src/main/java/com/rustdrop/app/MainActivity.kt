@@ -35,9 +35,11 @@ import com.rustdrop.app.ui.components.MiniPlayerBar
 import com.rustdrop.app.ui.components.PlaylistPickerSheet
 import com.rustdrop.app.ui.components.QualityPickerSheet
 import com.rustdrop.app.ui.components.RustDropBottomBar
+import com.rustdrop.app.ui.components.TorrentPreviewSheet
 import com.rustdrop.app.ui.screens.DownloadsScreen
 import com.rustdrop.app.ui.screens.HomeScreen
 import com.rustdrop.app.ui.screens.SettingsScreen
+import com.rustdrop.app.ui.screens.TorrentScreen
 import com.rustdrop.app.ui.theme.LocalRustDropPalette
 import com.rustdrop.app.ui.theme.RustDropTheme
 
@@ -47,6 +49,14 @@ class MainActivity : FragmentActivity() {
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
+
+    private val torrentFilePicker = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.handleTorrentFileUri(uri)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,12 +82,23 @@ class MainActivity : FragmentActivity() {
             val configStatus by viewModel.configStatus.collectAsState()
             val isRefreshingConfig by viewModel.isRefreshingConfig.collectAsState()
 
+            val magnetInput by viewModel.magnetInput.collectAsState()
+            val isInspectingTorrent by viewModel.isInspectingTorrent.collectAsState()
+            val torrentError by viewModel.torrentError.collectAsState()
+            val torrents by viewModel.torrents.collectAsState()
+            val torrentSettings by viewModel.torrentSettings.collectAsState()
+            val torrentPreview by viewModel.torrentPreview.collectAsState()
+            val editingTorrent by viewModel.editingTorrent.collectAsState()
+
             LaunchedEffect(Unit) {
                 viewModel.checkAutoPaste()
             }
 
             val activeCount = downloads.count {
                 it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.MUXING
+            }
+            val activeTorrentCount = torrents.count {
+                it.state == "downloading" || it.state == "initializing"
             }
 
             RustDropTheme(themeMode = settings.themeMode) {
@@ -132,6 +153,27 @@ class MainActivity : FragmentActivity() {
                                 onShare = viewModel::shareMedia,
                                 onClearCompleted = viewModel::clearCompleted
                             )
+                            NavTab.TORRENT -> TorrentScreen(
+                                magnetInput = magnetInput,
+                                isInspecting = isInspectingTorrent,
+                                errorMessage = torrentError,
+                                torrents = torrents,
+                                torrentSettings = torrentSettings,
+                                onMagnetChange = viewModel::updateMagnetInput,
+                                onPasteClick = viewModel::pasteMagnetFromClipboard,
+                                onPickTorrentFile = {
+                                    torrentFilePicker.launch(
+                                        arrayOf("application/x-bittorrent", "application/octet-stream", "*/*")
+                                    )
+                                },
+                                onInspectClick = { viewModel.inspectTorrentSource() },
+                                onPause = viewModel::pauseTorrent,
+                                onResume = viewModel::resumeTorrent,
+                                onEditFiles = viewModel::openTorrentEditSheet,
+                                onOpenFolder = viewModel::openTorrentFolder,
+                                onDelete = viewModel::deleteTorrent,
+                                onSaveSettings = viewModel::saveTorrentSettings
+                            )
                             NavTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
                                 engineVersion = viewModel.engineVersion,
@@ -168,6 +210,7 @@ class MainActivity : FragmentActivity() {
                         RustDropBottomBar(
                             selectedTab = selectedTab,
                             activeCount = activeCount,
+                            activeTorrentCount = activeTorrentCount,
                             onSelect = viewModel::selectTab
                         )
                     }
@@ -194,6 +237,34 @@ class MainActivity : FragmentActivity() {
                             }
                         )
                     }
+
+                    torrentPreview?.let { preview ->
+                        TorrentPreviewSheet(
+                            title = preview.name.ifBlank { "اختيار ملفات التورنت" },
+                            infoHash = preview.infoHash,
+                            totalBytes = preview.totalBytes,
+                            files = preview.files,
+                            isEditMode = false,
+                            onDismiss = viewModel::dismissTorrentSheet,
+                            onConfirm = { selected, forceStart ->
+                                viewModel.startTorrentDownload(preview, selected, forceStart)
+                            }
+                        )
+                    }
+
+                    editingTorrent?.let { tr ->
+                        TorrentPreviewSheet(
+                            title = "تعديل ملفات: ${tr.name}",
+                            infoHash = tr.infoHash,
+                            totalBytes = tr.totalBytes,
+                            files = tr.files,
+                            isEditMode = true,
+                            onDismiss = viewModel::dismissTorrentSheet,
+                            onConfirm = { selected, _ ->
+                                viewModel.updateTorrentSelectedFiles(tr.id, selected)
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -210,10 +281,24 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!text.isNullOrBlank()) {
-                viewModel.handleIncomingShareText(text)
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                if (intent.type == "text/plain") {
+                    val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                    if (!text.isNullOrBlank()) {
+                        viewModel.handleIncomingShareText(text)
+                    }
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val data = intent.data ?: return
+                val scheme = data.scheme?.lowercase()
+                if (scheme == "magnet") {
+                    viewModel.handleIncomingShareText(data.toString())
+                } else if (scheme == "content" || scheme == "file") {
+                    viewModel.handleTorrentFileUri(data)
+                }
             }
         }
     }

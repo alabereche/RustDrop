@@ -51,4 +51,13 @@ object RustBridge {
     ): String
     external fun nativeDownloadThumbnail(url: String, outputPath: String): String
     external fun nativeRefreshRemoteConfig(cachePath: String): String
+    external fun nativeTorrentInit(settingsJson: String): String
+    external fun nativeTorrentInspect(source: String): String
+    external fun nativeTorrentAdd(reqJson: String): String
+    external fun nativeTorrentList(): String
+    external fun nativeTorrentPause(id: Int): String
+    external fun nativeTorrentResume(id: Int, forceStart: Boolean): String
+    external fun nativeTorrentUpdateFiles(id: Int, filesJson: String): String
+    external fun nativeTorrentDelete(id: Int, deleteFiles: Boolean): String
+    external fun nativeTorrentUpdateSettings(settingsJson: String): String
 }

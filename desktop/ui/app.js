@@ -103,6 +103,7 @@
     if (!str) return false;
     const t = str.trim();
     if (t.length < 10) return false;
+    if (/^magnet:\?/i.test(t) && /xt=urn:(btih|btmh):/i.test(t)) return true;
     return /https?:\/\/[^\s]+/i.test(t) && /(youtu\.?be|facebook\.com|fb\.watch|tiktok\.com|instagram\.com|instagr\.am|twitter\.com|x\.com|\.mp4|\.mp3|\.m3u8|\.webm)/i.test(t);
   }
 
@@ -139,6 +140,7 @@
   const views = {
     home: $("view-home"),
     downloads: $("view-downloads"),
+    torrent: $("view-torrent"),
     converter: $("view-converter"),
     settings: $("view-settings"),
   };
@@ -155,6 +157,8 @@
       sec.classList.toggle("active", key === name);
     }
     if (name === "downloads") renderDownloads();
+    if (name === "torrent") { ensureTorrentReady(); renderTorrents(); }
+    if (name === "settings") loadTorrentSettings();
     if (name === "home") renderRecent();
   }
 
@@ -424,9 +428,16 @@
   async function analyzeUrl(rawUrl) {
     homeErr.hidden = true;
     if (!rawUrl) {
-      homeErr.textContent = "يرجى إدخال رابط فيديو أو قائمة تشغيل أولاً.";
+      homeErr.textContent = "يرجى إدخال رابط فيديو أو قائمة تشغيل أو رابط magnet أولاً.";
       homeErr.hidden = false;
       urlInput.focus();
+      return;
+    }
+    if (/^magnet:\?/i.test(rawUrl)) {
+      switchView("torrent");
+      $("torrent-input").value = rawUrl;
+      $("btn-clear-torrent").hidden = false;
+      inspectTorrent(rawUrl);
       return;
     }
     setAnalyzing(true);
@@ -1346,6 +1357,435 @@
     });
   }
 
+  // ===== BitTorrent Controller (Pure-Rust librqbit + Smart Low-Upload) =====
+  let torrents = [];
+  let torrentReady = false;
+  let torrentSettings = {
+    upload_limit_kbps: 20,
+    download_limit_kbps: 0,
+    stop_seeding_on_complete: true,
+    max_active_torrents: 2,
+    output_dir: "",
+    state_dir: "",
+  };
+  let tpMode = "add"; // "add" | "edit"
+  let tpSource = "";
+  let tpEditId = null;
+  let tpFiles = [];
+  let tpSelected = new Set();
+  let tdPendingId = null;
+
+  const tpDialog = $("torrent-preview-dialog");
+  const tdDialog = $("torrent-delete-dialog");
+  const trInput = $("torrent-input");
+  const trError = $("torrent-error");
+
+  function syncTorrentPolicyPill() {
+    const pill = $("torrent-policy-pill");
+    if (!pill) return;
+    const upTxt = torrentSettings.upload_limit_kbps > 0
+      ? `${torrentSettings.upload_limit_kbps} KB/s`
+      : "غير محدود";
+    const stopTxt = torrentSettings.stop_seeding_on_complete ? " • إيقاف عند 100%" : "";
+    pill.textContent = `الرفع الذكي: ${upTxt}${stopTxt}`;
+  }
+
+  function syncTorrentSettingsUI() {
+    if ($("tr-upload-limit")) $("tr-upload-limit").value = String(torrentSettings.upload_limit_kbps ?? 20);
+    if ($("tr-download-limit")) $("tr-download-limit").value = String(torrentSettings.download_limit_kbps ?? 0);
+    if ($("tr-max-active")) $("tr-max-active").value = String(torrentSettings.max_active_torrents ?? 2);
+    if ($("tr-stop-seeding")) $("tr-stop-seeding").checked = Boolean(torrentSettings.stop_seeding_on_complete);
+    syncTorrentPolicyPill();
+  }
+
+  async function loadTorrentSettings() {
+    if (!hasTauri) return;
+    try {
+      const cfg = await invoke("torrent_get_settings");
+      if (cfg && typeof cfg === "object") {
+        torrentSettings = { ...torrentSettings, ...cfg };
+        syncTorrentSettingsUI();
+      }
+    } catch (_) {}
+  }
+
+  async function ensureTorrentReady() {
+    if (!hasTauri || torrentReady) return;
+    try {
+      const saved = await invoke("torrent_init");
+      torrentReady = true;
+      if (saved && typeof saved === "object") {
+        torrentSettings = { ...torrentSettings, ...saved };
+        syncTorrentSettingsUI();
+      }
+      await pollTorrents();
+    } catch (e) {
+      if (trError) {
+        trError.textContent = String(e);
+        trError.hidden = false;
+      }
+    }
+  }
+
+  async function pollTorrents() {
+    if (!hasTauri || !torrentReady) return;
+    try {
+      const list = await invoke("torrent_list");
+      if (Array.isArray(list)) {
+        torrents = list;
+        const activeTr = torrents.filter((t) => t.state === "downloading" || t.state === "initializing").length;
+        const badge = $("nav-torrent-badge");
+        if (badge) {
+          badge.textContent = String(activeTr);
+          badge.hidden = activeTr === 0;
+        }
+        if (views.torrent && !views.torrent.hidden) renderTorrents();
+      }
+    } catch (_) {}
+  }
+
+  function renderTorrents() {
+    const listEl = $("torrent-list");
+    const emptyEl = $("torrent-empty");
+    if (!listEl || !emptyEl) return;
+    listEl.innerHTML = "";
+    emptyEl.hidden = torrents.length > 0;
+    if (torrents.length === 0) return;
+
+    for (const tr of torrents) {
+      const card = document.createElement("article");
+      card.className = "tr-card glass-panel";
+      const pct = Math.min(100, Math.max(0, Math.round((tr.progress || 0) * 100)));
+      const badgeCls = tr.state === "completed" ? "done" : (tr.state === "error" ? "err" : (tr.force_started ? "forced" : ""));
+      const stateCls = tr.state === "completed"
+        ? "ok"
+        : (tr.state === "error"
+          ? "err"
+          : (tr.state === "queued"
+            ? "tr-state-queued"
+            : (tr.state === "seeding" ? "tr-state-seeding" : (tr.state === "downloading" ? "work" : ""))));
+
+      const meta = [
+        `<span class="phase-badge ${stateCls}">${escapeHtml(tr.state_label || tr.state)}${tr.force_started ? " ⚡" : ""}</span>`,
+      ];
+      if (tr.total_bytes > 0) {
+        meta.push(`<span dir="ltr">${escapeHtml(`${fmtBytes(tr.downloaded_bytes)} / ${fmtBytes(tr.total_bytes)}`)}</span>`);
+      }
+      if (tr.down_speed_bps > 0) {
+        meta.push(`<span dir="ltr">↓ ${escapeHtml(fmtSpeed(tr.down_speed_bps))}</span>`);
+      }
+      if (tr.up_speed_bps > 0) {
+        meta.push(`<span dir="ltr">↑ ${escapeHtml(fmtSpeed(tr.up_speed_bps))}</span>`);
+      }
+      if (tr.uploaded_bytes > 0) {
+        meta.push(`<span dir="ltr">مرفوع ${escapeHtml(fmtBytes(tr.uploaded_bytes))}</span>`);
+      }
+      if (tr.peers_live > 0 || tr.peers_seen > 0) {
+        meta.push(`<span dir="ltr">${tr.peers_live}/${tr.peers_seen} peers</span>`);
+      }
+      if (tr.state === "downloading" && tr.eta_seconds > 0) {
+        meta.push(`<span>متبقٍ ${escapeHtml(fmtEta(tr.eta_seconds))}</span>`);
+      }
+      meta.push(`<span dir="ltr">${pct}%</span>`);
+
+      const progHtml = tr.state === "initializing"
+        ? `<progress class="dl-progress" aria-label="جاري فحص ${escapeAttr(tr.name)}"></progress>`
+        : `<progress class="dl-progress" max="100" value="${pct}" aria-label="تقدّم ${escapeAttr(tr.name)}"></progress>`;
+
+      const errHtml = tr.error ? `<div class="dl-err">${escapeHtml(tr.error)}</div>` : "";
+
+      const isActive = tr.state === "downloading" || tr.state === "seeding" || tr.state === "initializing";
+      const actions = [];
+      if (isActive) {
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>`);
+      } else {
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="استئناف" aria-label="استئناف">▶</button>`);
+      }
+      actions.push(`<button type="button" class="icon-btn-sm${tr.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${tr.force_started ? "إيقاف البدء الإجباري" : "بدء إجباري (Force Start)"}" aria-label="بدء إجباري">⚡</button>`);
+      if (Array.isArray(tr.files) && tr.files.length > 0) {
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="تعديل الملفات المحددة" aria-label="تعديل الملفات">☰</button>`);
+      }
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="فتح المجلد" aria-label="فتح المجلد">📁</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="delete" title="حذف التورنت" aria-label="حذف التورنت">🗑</button>`);
+
+      card.innerHTML = `
+        <div class="tr-icon-badge ${badgeCls}" aria-hidden="true">${tr.finished ? "✓" : "P2P"}</div>
+        <div class="dl-main">
+          <h2 class="dl-title" title="${escapeAttr(tr.name)}">${escapeHtml(tr.name)}</h2>
+          <div class="dl-meta">${meta.join("")}</div>
+          ${progHtml}
+          ${errHtml}
+        </div>
+        <div class="dl-actions">${actions.join("")}</div>
+      `;
+
+      card.querySelectorAll("[data-tr-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const act = btn.dataset.trAct;
+          try {
+            if (act === "pause") {
+              await invoke("torrent_pause", { id: tr.id });
+            } else if (act === "resume") {
+              await invoke("torrent_resume", { id: tr.id, forceStart: false });
+            } else if (act === "force") {
+              if (tr.force_started && isActive) {
+                await invoke("torrent_pause", { id: tr.id });
+                toast("تم إيقاف الوضع الإجباري", "info");
+              } else {
+                await invoke("torrent_resume", { id: tr.id, forceStart: true });
+                toast("تم تفعيل البدء الإجباري (Force Start)", "ok");
+              }
+            } else if (act === "files") {
+              openTorrentEditDialog(tr);
+            } else if (act === "folder") {
+              await invoke("open_folder", { path: tr.output_folder || settings.download_dir });
+            } else if (act === "delete") {
+              openTorrentDeleteDialog(tr);
+            }
+            await pollTorrents();
+          } catch (e) {
+            toast(String(e), "err");
+          }
+        });
+      });
+
+      listEl.appendChild(card);
+    }
+  }
+
+  function updateTpSummary() {
+    let bytes = 0;
+    for (const f of tpFiles) {
+      if (tpSelected.has(f.index)) bytes += (f.size_bytes || 0);
+    }
+    $("tp-summary").textContent = `تم تحديد ${tpSelected.size} / ${tpFiles.length} ملف • ${fmtBytes(bytes)}`;
+    $("btn-tp-confirm").disabled = tpSelected.size === 0;
+  }
+
+  function renderTpFiles() {
+    const box = $("tp-files-list");
+    box.innerHTML = "";
+    for (const f of tpFiles) {
+      const row = document.createElement("label");
+      row.className = "tr-file-row";
+      const checked = tpSelected.has(f.index);
+      const progNote = f.downloaded_bytes > 0 && f.size_bytes > 0
+        ? ` • ${Math.min(100, Math.round((f.downloaded_bytes / f.size_bytes) * 100))}%`
+        : "";
+      row.innerHTML = `
+        <input type="checkbox" ${checked ? "checked" : ""} />
+        <div class="tr-file-info">
+          <strong dir="ltr">${escapeHtml(f.name)}</strong>
+          <span dir="ltr">${escapeHtml(f.path)}${escapeHtml(progNote)}</span>
+        </div>
+        <span class="tr-file-size" dir="ltr">${escapeHtml(fmtBytes(f.size_bytes))}</span>
+      `;
+      row.querySelector("input").addEventListener("change", (e) => {
+        if (e.target.checked) tpSelected.add(f.index);
+        else tpSelected.delete(f.index);
+        updateTpSummary();
+      });
+      box.appendChild(row);
+    }
+    updateTpSummary();
+  }
+
+  function openTorrentPreviewDialog(preview) {
+    tpMode = "add";
+    tpSource = preview.source;
+    tpEditId = null;
+    tpFiles = Array.isArray(preview.files) ? preview.files : [];
+    tpSelected = new Set(tpFiles.map((f) => f.index));
+    $("tp-title").textContent = preview.name || "اختيار ملفات التورنت";
+    $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(preview.total_bytes)}`;
+    $("tp-hash-badge").textContent = (preview.info_hash || "").slice(0, 16);
+    $("tp-force-row").hidden = false;
+    $("tp-force-start").checked = false;
+    $("btn-tp-confirm-label").textContent = "بدء التحميل";
+    renderTpFiles();
+    if (!tpDialog.open) tpDialog.showModal();
+  }
+
+  function openTorrentEditDialog(tr) {
+    tpMode = "edit";
+    tpSource = "";
+    tpEditId = tr.id;
+    tpFiles = Array.isArray(tr.files) ? tr.files : [];
+    tpSelected = new Set(tpFiles.filter((f) => f.selected !== false).map((f) => f.index));
+    if (tpSelected.size === 0) tpSelected = new Set(tpFiles.map((f) => f.index));
+    $("tp-title").textContent = `تعديل ملفات: ${tr.name}`;
+    $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(tr.total_bytes)}`;
+    $("tp-hash-badge").textContent = (tr.info_hash || "").slice(0, 16);
+    $("tp-force-row").hidden = true;
+    $("btn-tp-confirm-label").textContent = "حفظ الملفات المحددة";
+    renderTpFiles();
+    if (!tpDialog.open) tpDialog.showModal();
+  }
+
+  function openTorrentDeleteDialog(tr) {
+    tdPendingId = tr.id;
+    $("td-name").textContent = tr.name;
+    $("td-delete-files").checked = false;
+    if (!tdDialog.open) tdDialog.showModal();
+  }
+
+  function setTorrentInspecting(loading) {
+    const btn = $("btn-inspect-torrent");
+    if (!btn) return;
+    btn.disabled = loading;
+    btn.querySelector(".btn-spinner").hidden = !loading;
+    $("btn-inspect-torrent-label").textContent = loading ? "جاري جلب الملفات..." : "فحص التورنت";
+  }
+
+  async function inspectTorrent(source) {
+    if (!trError) return;
+    trError.hidden = true;
+    if (!source || !source.trim()) {
+      trError.textContent = "يرجى إدخال رابط magnet أو اختيار ملف .torrent أولاً.";
+      trError.hidden = false;
+      return;
+    }
+    setTorrentInspecting(true);
+    try {
+      await ensureTorrentReady();
+      const preview = await invoke("torrent_inspect", { source: source.trim() });
+      torrentReady = true;
+      openTorrentPreviewDialog(preview);
+    } catch (e) {
+      trError.textContent = String(e);
+      trError.hidden = false;
+    } finally {
+      setTorrentInspecting(false);
+    }
+  }
+
+  if (trInput) {
+    trInput.addEventListener("input", () => {
+      $("btn-clear-torrent").hidden = trInput.value.trim().length === 0;
+      trError.hidden = true;
+    });
+    $("btn-clear-torrent").addEventListener("click", () => {
+      trInput.value = "";
+      $("btn-clear-torrent").hidden = true;
+      trError.hidden = true;
+      trInput.focus();
+    });
+    $("btn-paste-torrent").addEventListener("click", async () => {
+      try {
+        const text = (await navigator.clipboard.readText())?.trim() || "";
+        if (text) {
+          trInput.value = text;
+          $("btn-clear-torrent").hidden = false;
+          if (/^magnet:\?/i.test(text)) inspectTorrent(text);
+        } else {
+          toast("الحافظة فارغة", "info");
+        }
+      } catch (_) {
+        toast("اضغط Ctrl+V للصق الرابط", "info");
+        trInput.focus();
+      }
+    });
+    $("btn-pick-torrent").addEventListener("click", async () => {
+      try {
+        if (!tauriDialog || !tauriDialog.open) return toast("منتقي الملفات غير متاح", "err");
+        const picked = await tauriDialog.open({
+          multiple: false,
+          filters: [{ name: "BitTorrent", extensions: ["torrent"] }],
+          title: "اختر ملف .torrent",
+        });
+        if (typeof picked === "string" && picked.trim()) {
+          trInput.value = picked;
+          $("btn-clear-torrent").hidden = false;
+          await inspectTorrent(picked);
+        }
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    });
+    $("torrent-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      inspectTorrent(trInput.value.trim());
+    });
+    $("btn-torrent-settings-jump").addEventListener("click", () => {
+      switchView("settings");
+      setTimeout(() => {
+        $("torrent-settings-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 80);
+    });
+  }
+
+  $("tp-close").addEventListener("click", () => tpDialog.close());
+  $("btn-tp-select-all").addEventListener("click", () => {
+    tpSelected = new Set(tpFiles.map((f) => f.index));
+    renderTpFiles();
+  });
+  $("btn-tp-deselect-all").addEventListener("click", () => {
+    tpSelected.clear();
+    renderTpFiles();
+  });
+  $("btn-tp-confirm").addEventListener("click", async () => {
+    if (tpSelected.size === 0) return;
+    const onlyFiles = [...tpSelected].sort((a, b) => a - b);
+    $("btn-tp-confirm").disabled = true;
+    try {
+      if (tpMode === "edit" && tpEditId !== null) {
+        await invoke("torrent_update_files", { id: tpEditId, onlyFiles });
+        toast("تم تحديث الملفات المحددة", "ok");
+      } else {
+        const forceStart = Boolean($("tp-force-start").checked);
+        await invoke("torrent_add", {
+          source: tpSource,
+          outputDir: null,
+          onlyFiles,
+          forceStart,
+        });
+        toast(forceStart ? "بدأ التورنت فوراً (Force Start)!" : "تمت إضافة التورنت بنجاح!", "ok");
+      }
+      tpDialog.close();
+      await pollTorrents();
+    } catch (e) {
+      toast(String(e), "err");
+    } finally {
+      $("btn-tp-confirm").disabled = false;
+    }
+  });
+
+  $("td-close").addEventListener("click", () => tdDialog.close());
+  $("btn-td-cancel").addEventListener("click", () => tdDialog.close());
+  $("btn-td-confirm").addEventListener("click", async () => {
+    if (tdPendingId === null) return;
+    const deleteFiles = Boolean($("td-delete-files").checked);
+    try {
+      await invoke("torrent_delete", { id: tdPendingId, deleteFiles });
+      toast(deleteFiles ? "تم حذف التورنت وملفاته" : "تم حذف التورنت من القائمة", "ok");
+      tdDialog.close();
+      tdPendingId = null;
+      await pollTorrents();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  if ($("btn-save-torrent-settings")) {
+    $("btn-save-torrent-settings").addEventListener("click", async () => {
+      const next = {
+        ...torrentSettings,
+        upload_limit_kbps: Math.max(0, Math.min(100000, Math.round(Number($("tr-upload-limit").value) || 0))),
+        download_limit_kbps: Math.max(0, Math.min(500000, Math.round(Number($("tr-download-limit").value) || 0))),
+        max_active_torrents: Math.max(1, Math.min(10, Math.round(Number($("tr-max-active").value) || 2))),
+        stop_seeding_on_complete: Boolean($("tr-stop-seeding").checked),
+      };
+      try {
+        const saved = await invoke("torrent_save_settings", { settings: next });
+        torrentSettings = { ...torrentSettings, ...saved };
+        syncTorrentSettingsUI();
+        toast("تم حفظ إعدادات التورنت (الرفع الذكي)", "ok");
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    });
+  }
+
   // ===== Escaping =====
   function escapeHtml(s) {
     return String(s ?? "").replace(/[&<>"']/g, (c) => ({
@@ -1365,6 +1805,7 @@
         settings = await invoke("load_settings");
         syncSettingsUI();
       } catch (_) {}
+      await loadTorrentSettings();
       if (ctxToggle) {
         try {
           ctxToggle.checked = Boolean(await invoke("get_context_menu_status"));
@@ -1372,10 +1813,14 @@
       }
       await refreshDesktopInfo();
       await pollTasks();
-      pollTimer = setInterval(pollTasks, 650);
+      pollTimer = setInterval(() => {
+        pollTasks();
+        if (torrentReady) pollTorrents();
+      }, 650);
       setTimeout(checkClipboardBanner, 700);
     } else {
       syncSettingsUI();
+      syncTorrentSettingsUI();
     }
   }
 
