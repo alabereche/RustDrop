@@ -1,3 +1,5 @@
+mod converter;
+
 use once_cell::sync::Lazy;
 use rustdrop_core::models::{DownloadRequest, FormatOption, ResolveOptions};
 use rustdrop_core::url_parser::sanitize_filename;
@@ -604,7 +606,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.2.1".to_string(),
+        app_version: "1.3.0".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_version: ff.version,
@@ -1018,6 +1020,145 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+static WHEEL_TARGET_PATH: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
+
+#[cfg(target_os = "windows")]
+const CONTEXT_MENU_KEY: &str = r"HKCU\Software\Classes\*\shell\RustDropConvert";
+
+#[tauri::command]
+fn inspect_file(path: String) -> Result<converter::FileConvertInfo, String> {
+    let ff = resolve_ffmpeg_path().is_some();
+    converter::inspect_file_for_convert(&path, ff)
+}
+
+#[tauri::command]
+async fn convert_file(path: String, target_format: String) -> Result<String, String> {
+    let ff = resolve_ffmpeg_path();
+    tokio::task::spawn_blocking(move || {
+        converter::convert_file_smart(&path, &target_format, ff.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_wheel_target() -> Option<String> {
+    WHEEL_TARGET_PATH.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+fn close_wheel_window(app: AppHandle) {
+    let is_standalone = WHEEL_TARGET_PATH.lock().ok().and_then(|g| g.clone()).is_some();
+    if is_standalone {
+        app.exit(0);
+    } else if let Some(w) = app.get_webview_window("wheel") {
+        let _ = w.close();
+    }
+}
+
+#[tauri::command]
+fn get_context_menu_status() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("reg");
+        cmd.args(["query", CONTEXT_MENU_KEY]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        return cmd.output().map(|o| o.status.success()).unwrap_or(false);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_context_menu_enabled(enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe_str = exe.to_string_lossy().to_string();
+            let cmd_val = format!(r#""{exe_str}" --convert "%1""#);
+            let icon_val = format!(r#""{exe_str}",0"#);
+
+            let mut c1 = Command::new("reg");
+            c1.args([
+                "add",
+                CONTEXT_MENU_KEY,
+                "/ve",
+                "/t",
+                "REG_SZ",
+                "/d",
+                "تحويل الصيغة بـ RustDrop",
+                "/f",
+            ]);
+            c1.creation_flags(CREATE_NO_WINDOW);
+            if !c1.output().map_err(|e| e.to_string())?.status.success() {
+                return Err("تعذّر تسجيل قائمة كليك يمين".to_string());
+            }
+
+            let mut c2 = Command::new("reg");
+            c2.args([
+                "add",
+                CONTEXT_MENU_KEY,
+                "/v",
+                "Icon",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &icon_val,
+                "/f",
+            ]);
+            c2.creation_flags(CREATE_NO_WINDOW);
+            let _ = c2.output();
+
+            let cmd_key = format!(r"{CONTEXT_MENU_KEY}\command");
+            let mut c3 = Command::new("reg");
+            c3.args([
+                "add",
+                &cmd_key,
+                "/ve",
+                "/t",
+                "REG_SZ",
+                "/d",
+                &cmd_val,
+                "/f",
+            ]);
+            c3.creation_flags(CREATE_NO_WINDOW);
+            if !c3.output().map_err(|e| e.to_string())?.status.success() {
+                return Err("تعذّر تسجيل أمر التحويل".to_string());
+            }
+            Ok(true)
+        } else {
+            let mut c = Command::new("reg");
+            c.args(["delete", CONTEXT_MENU_KEY, "/f"]);
+            c.creation_flags(CREATE_NO_WINDOW);
+            let _ = c.output();
+            Ok(false)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Err("قائمة كليك يمين مدعومة على Windows فقط".to_string())
+    }
+}
+
+fn parse_convert_arg() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    for i in 1..args.len() {
+        if args[i] == "--convert" {
+            if let Some(p) = args.get(i + 1) {
+                let cleaned = p.trim().trim_matches('"').to_string();
+                if !cleaned.is_empty() {
+                    return Some(cleaned);
+                }
+            }
+        }
+    }
+    None
+}
+
 fn init_app_state(app: &AppHandle) {
     let dir = app
         .path()
@@ -1043,6 +1184,67 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             init_app_state(app.handle());
+
+            if let Some(target_file) = parse_convert_arg() {
+                if let Ok(mut g) = WHEEL_TARGET_PATH.lock() {
+                    *g = Some(target_file);
+                }
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.hide();
+                }
+
+                let wheel_size = 430.0_f64;
+                let mut builder = tauri::WebviewWindowBuilder::new(
+                    app,
+                    "wheel",
+                    tauri::WebviewUrl::App("wheel.html".into()),
+                )
+                .title("RustDrop Convert")
+                .inner_size(wheel_size, wheel_size)
+                .resizable(false)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .visible(true)
+                .focused(true);
+
+                // Position radial wheel directly at mouse cursor (or center fallback)
+                if let Ok(cursor) = app.cursor_position() {
+                    let mut x = cursor.x - (wheel_size / 2.0);
+                    let mut y = cursor.y - (wheel_size / 2.0);
+                    if let Ok(Some(mon)) = app.primary_monitor() {
+                        let scale = mon.scale_factor();
+                        let sw = mon.size().width as f64 / scale;
+                        let sh = mon.size().height as f64 / scale;
+                        x = (cursor.x / scale - wheel_size / 2.0).clamp(8.0, (sw - wheel_size - 8.0).max(8.0));
+                        y = (cursor.y / scale - wheel_size / 2.0).clamp(8.0, (sh - wheel_size - 8.0).max(8.0));
+                    }
+                    builder = builder.position(x, y);
+                } else {
+                    builder = builder.center();
+                }
+
+                let _ = builder.build();
+            } else {
+                // Normal launch: show main window cleanly maximized so nothing is hidden
+                if let Some(main_win) = app.get_webview_window("main") {
+                    let _ = main_win.maximize();
+                    let _ = main_win.show();
+                    let _ = main_win.set_focus();
+                }
+                // Auto-register Explorer context menu on first run (HKCU, no admin needed)
+                #[cfg(target_os = "windows")]
+                {
+                    let flag_file = data_dir_path().join(".ctx_registered");
+                    if !flag_file.exists() {
+                        if set_context_menu_enabled(true).is_ok() {
+                            let _ = std::fs::write(&flag_file, "1");
+                        }
+                    }
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1063,7 +1265,13 @@ pub fn run() {
             refresh_clients_config,
             open_file,
             open_folder,
-            open_external_url
+            open_external_url,
+            inspect_file,
+            convert_file,
+            get_wheel_target,
+            close_wheel_window,
+            get_context_menu_status,
+            set_context_menu_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running RustDrop desktop");

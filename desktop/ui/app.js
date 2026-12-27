@@ -139,6 +139,7 @@
   const views = {
     home: $("view-home"),
     downloads: $("view-downloads"),
+    converter: $("view-converter"),
     settings: $("view-settings"),
   };
 
@@ -878,6 +879,7 @@
         if (t.output_path && isAudioFile(t.output_path, t.ext)) {
           actions.push(`<button type="button" class="icon-btn-sm" data-act="play" title="تشغيل في المشغل المصغّر" aria-label="تشغيل الصوت">♪</button>`);
         }
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="convert" title="تحويل الصيغة (دائرة ذكية)" aria-label="تحويل الصيغة">⇄</button>`);
         actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="تشغيل الملف" aria-label="فتح الملف">▶</button>`);
         actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="عرض في المجلد" aria-label="عرض في المجلد">📁</button>`);
         actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة من السجل" aria-label="إزالة">✕</button>`);
@@ -909,6 +911,7 @@
             else if (act === "resume") await invoke("resume_task", { taskId: t.task_id });
             else if (act === "remove") await invoke("remove_task", { taskId: t.task_id });
             else if (act === "play") playInMiniPlayer(t);
+            else if (act === "convert" && t.output_path) await openWheelModal(t.output_path);
             else if (act === "open" && t.output_path) await invoke("open_file", { path: t.output_path });
             else if (act === "folder") await invoke("open_folder", { path: t.output_path || settings.download_dir });
             await pollTasks();
@@ -941,6 +944,8 @@
     $("mp-sub").textContent = `${task.author || "RustDrop"} • ${task.ext.toUpperCase()}`;
     mpAudio.src = convertFileSrc(task.output_path);
     mpEl.hidden = false;
+    document.body.classList.add("has-mini-player");
+    syncPlayerIcons();
     mpAudio.play().catch((e) => toast(`تعذّر تشغيل الصوت: ${e}`, "err"));
   }
 
@@ -973,8 +978,223 @@
     mpAudio.removeAttribute("src");
     mpAudio.load();
     mpEl.hidden = true;
+    document.body.classList.remove("has-mini-player");
     playingTaskId = null;
   });
+
+  // ===== Smart Radial Format Wheel (Shared Helper for Converter Tab & Modal) =====
+  let lastConvOutput = "";
+
+  function polarXY(r, deg) {
+    const rad = ((deg - 90) * Math.PI) / 180;
+    return [r * Math.cos(rad), r * Math.sin(rad)];
+  }
+
+  function makeWedgePath(rIn, rOut, a0, a1, gapDeg = 3.2) {
+    const s = a0 + gapDeg / 2;
+    const e = a1 - gapDeg / 2;
+    const [x1, y1] = polarXY(rOut, s);
+    const [x2, y2] = polarXY(rOut, e);
+    const [x3, y3] = polarXY(rIn, e);
+    const [x4, y4] = polarXY(rIn, s);
+    const large = e - s > 180 ? 1 : 0;
+    return `M ${x1.toFixed(2)} ${y1.toFixed(2)} A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)} L ${x3.toFixed(2)} ${y3.toFixed(2)} A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)} Z`;
+  }
+
+  function renderRadialWheel(opts) {
+    const { groupEl, centerEl, badgeEl, subEl, progressEl, info, onDone } = opts;
+    const svgNS = "http://www.w3.org/2000/svg";
+    groupEl.innerHTML = "";
+    const formats = info.formats || [];
+    const defaultBadge = (info.ext || "FILE").toUpperCase();
+    const defaultSub = info.category_label || "اختر صيغة";
+    let busy = false;
+
+    const setCenter = (b, s, cls = "") => {
+      centerEl.className = `rd-wheel-center ${cls}`.trim();
+      badgeEl.textContent = b;
+      subEl.textContent = s;
+    };
+
+    if (!formats.length) {
+      setCenter("!", "غير مدعوم", "err");
+      return;
+    }
+
+    setCenter(defaultBadge, defaultSub);
+    const step = 360 / formats.length;
+
+    formats.forEach((fmt, i) => {
+      const a0 = i * step;
+      const a1 = a0 + step;
+      const mid = (a0 + a1) / 2;
+
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", `rd-wedge${fmt.needs_ffmpeg ? " needs-ff" : ""}`);
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", `تحويل إلى ${fmt.label}`);
+
+      const p = document.createElementNS(svgNS, "path");
+      p.setAttribute("d", makeWedgePath(63, 148, a0, a1, formats.length > 6 ? 3.2 : 4.2));
+      g.appendChild(p);
+
+      const [lx, ly] = polarXY(106, mid);
+      const t = document.createElementNS(svgNS, "text");
+      t.setAttribute("class", "w-lbl");
+      t.setAttribute("x", lx.toFixed(2));
+      t.setAttribute("y", (ly - (fmt.needs_ffmpeg ? 5 : 0)).toFixed(2));
+      t.textContent = fmt.label;
+      g.appendChild(t);
+
+      if (fmt.needs_ffmpeg) {
+        const sub = document.createElementNS(svgNS, "text");
+        sub.setAttribute("class", "w-sub");
+        sub.setAttribute("x", lx.toFixed(2));
+        sub.setAttribute("y", (ly + 11).toFixed(2));
+        sub.textContent = "FFmpeg";
+        g.appendChild(sub);
+      }
+
+      const hoverIn = () => {
+        if (!busy) setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
+      };
+      const hoverOut = () => {
+        if (!busy) setCenter(defaultBadge, defaultSub);
+      };
+      const runConvert = async () => {
+        if (busy) return;
+        busy = true;
+        g.classList.add("active");
+        progressEl.hidden = false;
+        setCenter("...", `تحويل إلى ${fmt.label}`);
+        try {
+          const outPath = await invoke("convert_file", {
+            path: info.path,
+            targetFormat: fmt.ext,
+          });
+          progressEl.hidden = true;
+          const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
+          setCenter("✓", outName, "ok");
+          lastConvOutput = String(outPath);
+          toast(`تم التحويل: ${outName}`, "ok");
+          if (onDone) onDone(String(outPath));
+        } catch (e) {
+          progressEl.hidden = true;
+          g.classList.remove("active");
+          setCenter("✕", String(e).slice(0, 26), "err");
+          toast(String(e), "err");
+          busy = false;
+          setTimeout(() => {
+            if (!busy) setCenter(defaultBadge, defaultSub);
+          }, 2600);
+        }
+      };
+
+      g.addEventListener("mouseenter", hoverIn);
+      g.addEventListener("focus", hoverIn);
+      g.addEventListener("mouseleave", hoverOut);
+      g.addEventListener("blur", hoverOut);
+      g.addEventListener("click", runConvert);
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          runConvert();
+        }
+      });
+
+      groupEl.appendChild(g);
+    });
+  }
+
+  // Converter Tab Picker
+  async function loadFileIntoConverter(filePath) {
+    try {
+      const info = await invoke("inspect_file", { path: filePath });
+      $("conv-file-chip").hidden = false;
+      $("conv-file-name").textContent = info.file_name;
+      $("conv-file-meta").textContent = `${info.category_label} • ${fmtBytes(info.size_bytes)}`;
+      $("conv-result-bar").hidden = true;
+      renderRadialWheel({
+        groupEl: $("inline-wedges-group"),
+        centerEl: $("inline-wheel-center"),
+        badgeEl: $("inline-center-badge"),
+        subEl: $("inline-center-sub"),
+        progressEl: $("inline-progress-ring"),
+        info,
+        onDone: (outPath) => {
+          $("conv-result-text").textContent = `تم الحفظ: ${outPath.split(/[\\/]/).pop()}`;
+          $("conv-result-bar").hidden = false;
+        },
+      });
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  }
+
+  $("btn-conv-pick").addEventListener("click", async () => {
+    try {
+      if (!tauriDialog || !tauriDialog.open) {
+        toast("منتقي الملفات غير متاح", "err");
+        return;
+      }
+      const picked = await tauriDialog.open({
+        multiple: false,
+        title: "اختر أي ملف لتحويل صيغته بـ RustDrop",
+      });
+      if (typeof picked === "string" && picked.trim()) {
+        await loadFileIntoConverter(picked);
+      }
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  $("btn-conv-open-folder").addEventListener("click", () => {
+    if (lastConvOutput) {
+      invoke("open_folder", { path: lastConvOutput }).catch((e) => toast(String(e), "err"));
+    }
+  });
+
+  // In-App Wheel Modal (from completed downloads)
+  const wheelDialog = $("wheel-dialog");
+  $("wheel-modal-close").addEventListener("click", () => wheelDialog.close());
+
+  async function openWheelModal(filePath) {
+    try {
+      const info = await invoke("inspect_file", { path: filePath });
+      $("modal-wheel-file").textContent = info.file_name;
+      renderRadialWheel({
+        groupEl: $("modal-wedges-group"),
+        centerEl: $("modal-wheel-center"),
+        badgeEl: $("modal-center-badge"),
+        subEl: $("modal-center-sub"),
+        progressEl: $("modal-progress-ring"),
+        info,
+        onDone: () => {
+          setTimeout(() => wheelDialog.close(), 1100);
+        },
+      });
+      if (!wheelDialog.open) wheelDialog.showModal();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  }
+
+  // Windows Explorer Context Menu Toggle
+  const ctxToggle = $("setting-context-menu");
+  if (ctxToggle) {
+    ctxToggle.addEventListener("change", async (e) => {
+      try {
+        const enabled = await invoke("set_context_menu_enabled", { enabled: e.target.checked });
+        ctxToggle.checked = Boolean(enabled);
+        toast(enabled ? "تم تفعيل قائمة كليك يمين في Windows" : "تم تعطيل قائمة كليك يمين", "ok");
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        toast(String(err), "err");
+      }
+    });
+  }
 
   // ===== Escaping =====
   function escapeHtml(s) {
@@ -989,11 +1209,17 @@
   // ===== Init =====
   async function init() {
     updateSystemThemeLabel();
+    syncPlayerIcons();
     if (hasTauri) {
       try {
         settings = await invoke("load_settings");
         syncSettingsUI();
       } catch (_) {}
+      if (ctxToggle) {
+        try {
+          ctxToggle.checked = Boolean(await invoke("get_context_menu_status"));
+        } catch (_) {}
+      }
       await refreshDesktopInfo();
       await pollTasks();
       pollTimer = setInterval(pollTasks, 650);

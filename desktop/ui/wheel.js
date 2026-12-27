@@ -1,0 +1,171 @@
+(() => {
+  "use strict";
+
+  const invoke = window.__TAURI__?.core?.invoke;
+  const $ = (id) => document.getElementById(id);
+
+  let targetPath = "";
+  let fileInfo = null;
+  let busy = false;
+
+  function polarToXY(r, angleDeg) {
+    const rad = ((angleDeg - 90) * Math.PI) / 180;
+    return [r * Math.cos(rad), r * Math.sin(rad)];
+  }
+
+  function wedgePath(rIn, rOut, a0, a1, gapDeg = 3.2) {
+    const s = a0 + gapDeg / 2;
+    const e = a1 - gapDeg / 2;
+    const [x1, y1] = polarToXY(rOut, s);
+    const [x2, y2] = polarToXY(rOut, e);
+    const [x3, y3] = polarToXY(rIn, e);
+    const [x4, y4] = polarToXY(rIn, s);
+    const large = e - s > 180 ? 1 : 0;
+    return [
+      `M ${x1.toFixed(2)} ${y1.toFixed(2)}`,
+      `A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`,
+      `L ${x3.toFixed(2)} ${y3.toFixed(2)}`,
+      `A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)}`,
+      "Z",
+    ].join(" ");
+  }
+
+  function closeWheel() {
+    if (invoke) invoke("close_wheel_window").catch(() => {});
+  }
+
+  function setCenter(badge, sub, cls = "") {
+    const c = $("wheel-center");
+    c.className = `wheel-center ${cls}`.trim();
+    $("center-badge").textContent = badge;
+    $("center-sub").textContent = sub;
+  }
+
+  function renderWheel(info) {
+    const group = $("wedges-group");
+    group.innerHTML = "";
+    const formats = info.formats || [];
+    $("file-tag").textContent = info.file_name || "file";
+
+    if (!formats.length) {
+      setCenter("!", "غير مدعوم", "err");
+      return;
+    }
+
+    const defaultBadge = (info.ext || "FILE").toUpperCase();
+    setCenter(defaultBadge, info.category_label || "اختر صيغة");
+
+    const step = 360 / formats.length;
+    const svgNS = "http://www.w3.org/2000/svg";
+
+    formats.forEach((fmt, i) => {
+      const a0 = i * step;
+      const a1 = a0 + step;
+      const mid = (a0 + a1) / 2;
+
+      const g = document.createElementNS(svgNS, "g");
+      g.setAttribute("class", `wedge-group${fmt.needs_ffmpeg ? " needs-ff" : ""}`);
+      g.setAttribute("tabindex", "0");
+      g.setAttribute("role", "button");
+      g.setAttribute("aria-label", `تحويل إلى ${fmt.label}`);
+
+      const path = document.createElementNS(svgNS, "path");
+      path.setAttribute("class", "wedge-path");
+      path.setAttribute("d", wedgePath(68, 158, a0, a1, formats.length > 6 ? 3.2 : 4.2));
+      g.appendChild(path);
+
+      const [lx, ly] = polarToXY(114, mid);
+      const label = document.createElementNS(svgNS, "text");
+      label.setAttribute("class", "wedge-label");
+      label.setAttribute("x", lx.toFixed(2));
+      label.setAttribute("y", (ly - (fmt.needs_ffmpeg ? 5 : 0)).toFixed(2));
+      label.textContent = fmt.label;
+      g.appendChild(label);
+
+      if (fmt.needs_ffmpeg) {
+        const sub = document.createElementNS(svgNS, "text");
+        sub.setAttribute("class", "wedge-sub");
+        sub.setAttribute("x", lx.toFixed(2));
+        sub.setAttribute("y", (ly + 12).toFixed(2));
+        sub.textContent = "FFmpeg";
+        g.appendChild(sub);
+      }
+
+      const onEnter = () => {
+        if (busy) return;
+        setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
+      };
+      const onLeave = () => {
+        if (busy) return;
+        setCenter(defaultBadge, info.category_label || "اختر صيغة");
+      };
+      const onPick = async () => {
+        if (busy) return;
+        busy = true;
+        g.classList.add("active");
+        $("progress-ring").hidden = false;
+        setCenter("...", `جاري التحويل إلى ${fmt.label}`);
+        try {
+          const outPath = await invoke("convert_file", {
+            path: targetPath,
+            targetFormat: fmt.ext,
+          });
+          $("progress-ring").hidden = true;
+          const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
+          setCenter("✓", outName, "ok");
+          setTimeout(closeWheel, 1150);
+        } catch (e) {
+          $("progress-ring").hidden = true;
+          g.classList.remove("active");
+          setCenter("✕", String(e).slice(0, 26), "err");
+          busy = false;
+          setTimeout(() => {
+            if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");
+          }, 2600);
+        }
+      };
+
+      g.addEventListener("mouseenter", onEnter);
+      g.addEventListener("focus", onEnter);
+      g.addEventListener("mouseleave", onLeave);
+      g.addEventListener("blur", onLeave);
+      g.addEventListener("click", onPick);
+      g.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          onPick();
+        }
+      });
+
+      group.appendChild(g);
+    });
+  }
+
+  $("wheel-close").addEventListener("click", closeWheel);
+  $("wheel-center").addEventListener("click", () => {
+    if (!busy) closeWheel();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeWheel();
+  });
+  $("wheel-stage").addEventListener("click", (e) => {
+    if (e.target === $("wheel-stage") && !busy) closeWheel();
+  });
+
+  async function init() {
+    if (!invoke) return;
+    try {
+      targetPath = await invoke("get_wheel_target");
+      if (!targetPath) {
+        setCenter("!", "لا يوجد ملف", "err");
+        return;
+      }
+      fileInfo = await invoke("inspect_file", { path: targetPath });
+      renderWheel(fileInfo);
+    } catch (e) {
+      setCenter("!", String(e).slice(0, 24), "err");
+    }
+  }
+
+  init();
+})();

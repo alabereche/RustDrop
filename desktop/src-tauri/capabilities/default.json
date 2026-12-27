@@ -1,8 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for RustDrop desktop window controls and native dialogs",
-  "windows": ["main"],
+  "description": "Default capability for RustDrop desktop main and radial converter wheel windows",
+  "windows": ["main", "wheel"],
   "permissions": [
     "core:default",
     "core:window:allow-minimize",
@@ -10,6 +10,8 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "core:window:allow-is-maximized",
+    "core:window:allow-hide",
+    "core:window:allow-show",
     "dialog:default"
   ]
 }

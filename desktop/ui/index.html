@@ -32,7 +32,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.2.1</span>
+        <span class="version-pill">v1.3.0</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
@@ -77,6 +77,13 @@
             <span class="nav-badge" id="nav-dl-badge" hidden>0</span>
           </button>
 
+          <button type="button" class="nav-item" data-view="converter">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.3 6.3"/><path d="M12 12 5.7 18.3"/></svg>
+            </span>
+            <span class="nav-label">محوّل الصيغ</span>
+          </button>
+
           <button type="button" class="nav-item" data-view="settings">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -91,7 +98,7 @@
         <div class="engine-card neu-well">
           <div class="engine-row">
             <span class="status-dot ok" id="engine-dot" aria-hidden="true"></span>
-            <strong id="sidebar-engine-ver">Rust Core • v1.2.1</strong>
+            <strong id="sidebar-engine-ver">Rust Core • v1.3.0</strong>
           </div>
           <div class="engine-sub">
             <span id="sidebar-config-label">العملاء: built-in</span>
@@ -254,6 +261,67 @@
           </div>
         </section>
 
+        <!-- CONVERTER VIEW (Smart Radial Format Wheel) -->
+        <section class="view" id="view-converter" aria-labelledby="converter-heading" hidden>
+          <div class="view-header">
+            <div>
+              <h1 id="converter-heading" class="page-title">محوّل الصيغ الدائري الذكي</h1>
+              <p class="page-subtitle">اختر أو اسحب أي صورة أو صوت أو فيديو أو ملف نصي لتظهر لك الصيغ المناسبة فوراً — وتُحفظ النسخة بجانب الملف الأصلي.</p>
+            </div>
+          </div>
+
+          <div class="converter-layout">
+            <div class="conv-drop-card glass-panel" id="conv-drop-zone">
+              <div class="conv-drop-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.3 6.3"/><path d="M12 12 5.7 18.3"/></svg>
+              </div>
+              <h2>اختر ملفاً للتحويل الفوري</h2>
+              <p>يُعرَف نوع الملف تلقائياً ويُظهر الدائرة الذكية الصيغ الأنسب له (صور، صوتيات، فيديوهات، مستندات).</p>
+              <div class="btn-row" style="justify-content:center;">
+                <button type="button" class="btn-glow" id="btn-conv-pick">اختيار ملف من الجهاز</button>
+              </div>
+              <div class="capability-strip" style="justify-content:center;">
+                <span class="cap-pill">JPG • PNG • WEBP • PDF</span>
+                <span class="cap-pill">BMP • TIFF • GIF • ICO</span>
+                <span class="cap-pill">MP3 • WAV • OGG</span>
+                <span class="cap-pill">MP4 • MKV • WEBM</span>
+              </div>
+              <div class="conv-file-chip neu-well" id="conv-file-chip" hidden>
+                <strong id="conv-file-name" dir="ltr">—</strong>
+                <span id="conv-file-meta">—</span>
+              </div>
+              <div class="wheel-result-bar neu-well" id="conv-result-bar" hidden>
+                <span id="conv-result-text">تم التحويل</span>
+                <button type="button" class="btn-primary-sm" id="btn-conv-open-folder">عرض في المجلد</button>
+              </div>
+            </div>
+
+            <div class="inline-wheel-panel glass-panel">
+              <div class="rd-wheel-box" id="inline-wheel-box">
+                <div class="rd-wheel-ring" aria-hidden="true"></div>
+                <svg id="inline-wheel-svg" class="rd-wheel-svg" viewBox="-180 -180 360 360" role="group" aria-label="دائرة الصيغ الذكية">
+                  <defs>
+                    <linearGradient id="appCoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#FF3B5C" />
+                      <stop offset="58%" stop-color="#FF5E3A" />
+                      <stop offset="100%" stop-color="#FF834A" />
+                    </linearGradient>
+                  </defs>
+                  <g id="inline-wedges-group"></g>
+                  <circle id="inline-progress-ring" class="rd-progress-ring" r="59" cx="0" cy="0" fill="none" stroke="url(#appCoralGrad)" stroke-width="4" stroke-linecap="round" hidden />
+                </svg>
+                <div class="rd-wheel-center" id="inline-wheel-center">
+                  <strong id="inline-center-badge">⇄</strong>
+                  <span id="inline-center-sub">اختر ملفاً</span>
+                </div>
+              </div>
+              <p class="card-desc small" style="text-align:center;">
+                ميزة الويندوز: اضغط <strong>كليك يمين</strong> على أي ملف في الكمبيوتر → <strong>تحويل الصيغة بـ RustDrop</strong> لتظهر لك هذه الدائرة مباشرة عند المؤشر!
+              </p>
+            </div>
+          </div>
+        </section>
+
         <!-- SETTINGS VIEW -->
         <section class="view" id="view-settings" aria-labelledby="settings-heading" hidden>
           <div class="view-header">
@@ -323,7 +391,7 @@
               <div class="status-list">
                 <div class="status-item neu-well">
                   <span>إصدار المحرّك</span>
-                  <strong id="setting-engine-ver">Rust Core • v1.2.1</strong>
+                  <strong id="setting-engine-ver">Rust Core • v1.3.0</strong>
                 </div>
                 <div class="status-item neu-well">
                   <span>قاعدة العملاء السحابية</span>
@@ -341,6 +409,17 @@
               <p class="card-desc small" id="ffmpeg-hint" hidden>
                 تثبيت FFmpeg اختياري: يمكّن دمج 1080p/4K داخل MP4 واحد وقص المقاطع بدون إعادة ترميز. (مثال: <code>winget install Gyan.FFmpeg</code>)
               </p>
+            </div>
+
+            <!-- Windows Explorer Context Menu -->
+            <div class="settings-card glass-panel full-span">
+              <div class="setting-row toggle-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">قائمة كليك يمين في Windows (دائرة التحويل الذكية)</h2>
+                  <span class="hint">عند الضغط بزر الفأرة الأيمن على أي ملف في الكمبيوتر، تظهر «تحويل الصيغة بـ RustDrop» لفتح الدائرة الزجاجية فوراً وتحويل الملف في مكانه (لا يتطلب صلاحيات مسؤول).</span>
+                </div>
+                <input type="checkbox" id="setting-context-menu" class="apple-switch" checked />
+              </div>
             </div>
 
             <!-- Advanced Settings -->
@@ -505,6 +584,25 @@
           <span>تحميل المحدد</span>
         </button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- In-App Radial Format Wheel Modal -->
+  <dialog id="wheel-dialog" class="wheel-modal" closedby="any" aria-label="تحويل صيغة الملف">
+    <div class="wheel-modal-inner glass-panel">
+      <button type="button" class="icon-btn-sm wheel-modal-close" id="wheel-modal-close" aria-label="إغلاق">✕</button>
+      <div class="rd-wheel-box">
+        <div class="rd-wheel-ring" aria-hidden="true"></div>
+        <svg id="modal-wheel-svg" class="rd-wheel-svg" viewBox="-180 -180 360 360" role="group" aria-label="دائرة الصيغ الذكية">
+          <g id="modal-wedges-group"></g>
+          <circle id="modal-progress-ring" class="rd-progress-ring" r="59" cx="0" cy="0" fill="none" stroke="url(#appCoralGrad)" stroke-width="4" stroke-linecap="round" hidden />
+        </svg>
+        <div class="rd-wheel-center" id="modal-wheel-center">
+          <strong id="modal-center-badge">⇄</strong>
+          <span id="modal-center-sub">اختر صيغة</span>
+        </div>
+      </div>
+      <div class="wheel-modal-file neu-well" id="modal-wheel-file" dir="ltr">—</div>
     </div>
   </dialog>
 

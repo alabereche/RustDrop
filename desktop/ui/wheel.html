@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>RustDrop Convert</title>
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const saved = localStorage.getItem("color-scheme");
+      if (saved === "light" || saved === "dark") {
+        document.querySelector('meta[name="color-scheme"]').content = saved;
+      }
+    } catch (_) {}
+  </script>
+  <link rel="stylesheet" href="wheel.css" />
+</head>
+<body>
+  <main class="wheel-stage" id="wheel-stage" aria-label="محوّل الصيغ الدائري RustDrop">
+    <div class="wheel-wrap" id="wheel-wrap">
+      <div class="wheel-glass-ring" aria-hidden="true"></div>
+      <svg id="wheel-svg" class="wheel-svg" viewBox="-200 -200 400 400" role="group" aria-label="اختيار الصيغة المستهدفة">
+        <defs>
+          <linearGradient id="rdCoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FF3B5C" />
+            <stop offset="60%" stop-color="#FF5E3A" />
+            <stop offset="100%" stop-color="#FF834A" />
+          </linearGradient>
+          <linearGradient id="rdGlassWedge" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="rgba(255,255,255,0.22)" />
+            <stop offset="100%" stop-color="rgba(255,255,255,0.06)" />
+          </linearGradient>
+          <filter id="rdGlow" x="-30%" y="-30%" width="160%" height="160%">
+            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <g id="wedges-group"></g>
+        <circle id="progress-ring" class="progress-ring" r="64" cx="0" cy="0" fill="none" stroke="url(#rdCoralGrad)" stroke-width="4" stroke-linecap="round" hidden />
+      </svg>
+
+      <!-- Center Liquid Glass Core Pill -->
+      <button type="button" class="wheel-center" id="wheel-center" title="إغلاق (Esc)">
+        <span class="center-badge" id="center-badge">...</span>
+        <span class="center-sub" id="center-sub">RustDrop</span>
+      </button>
+
+      <!-- Bottom Floating File Name Tag -->
+      <div class="file-tag" id="file-tag" dir="ltr">…</div>
+
+      <!-- Subtle close button -->
+      <button type="button" class="wheel-close" id="wheel-close" aria-label="إغلاق">✕</button>
+    </div>
+  </main>
+
+  <script src="wheel.js"></script>
+</body>
+</html>

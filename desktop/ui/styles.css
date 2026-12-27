@@ -158,6 +158,10 @@ input, textarea, select, [dir="ltr"] {
   user-select: text;
 }
 
+[hidden], svg[hidden] {
+  display: none !important;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1865,3 +1869,324 @@ dialog.glass-dialog::backdrop {
   .qd-preview { grid-template-columns: 1fr; }
   .formats-grid { grid-template-columns: 1fr; }
 }
+
+/* ===== v1.3.0 Layout Clearance & Smart Radial Converter ===== */
+.content-area {
+  padding: 6px 10px 32px 10px;
+}
+
+body.has-mini-player .content-area {
+  padding-bottom: 112px;
+}
+
+.view {
+  max-width: 1140px;
+  gap: 16px;
+}
+
+.settings-grid {
+  gap: 13px;
+}
+
+.settings-card {
+  padding: 16px 18px;
+  gap: 11px;
+}
+
+.status-item strong {
+  white-space: nowrap;
+}
+
+.status-item span {
+  white-space: nowrap;
+}
+
+/* Converter Tab */
+.converter-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 410px);
+  gap: 18px;
+  align-items: center;
+}
+
+.conv-drop-card {
+  border-radius: 26px;
+  padding: 26px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  border-style: dashed;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.conv-drop-card.drag-over {
+  border-color: var(--accent-a);
+  box-shadow: 0 0 0 4px rgba(255, 59, 92, 0.18), var(--shadow-elevated);
+}
+
+.conv-drop-icon {
+  width: 66px;
+  height: 66px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, rgba(255, 59, 92, 0.2), rgba(255, 94, 58, 0.12));
+  color: var(--accent-a);
+  border: 1px solid rgba(255, 59, 92, 0.28);
+}
+
+.conv-drop-card h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.conv-drop-card p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+  max-width: 42ch;
+}
+
+.conv-file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  font-size: 0.83rem;
+}
+
+.conv-file-chip strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conv-file-chip span {
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 0.76rem;
+}
+
+.inline-wheel-panel {
+  border-radius: 28px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 392px;
+}
+
+.rd-wheel-box {
+  position: relative;
+  width: 344px;
+  height: 344px;
+  display: grid;
+  place-items: center;
+}
+
+.rd-wheel-ring {
+  position: absolute;
+  width: 320px;
+  height: 320px;
+  border-radius: 50%;
+  background: var(--well);
+  border: 1.5px solid var(--glass-border);
+  box-shadow:
+    inset 2px 3px 12px var(--well-lo),
+    inset -2px -2px 8px var(--well-hi),
+    0 16px 40px rgba(0, 0, 0, 0.22);
+}
+
+.rd-wheel-svg {
+  position: relative;
+  z-index: 2;
+  width: 332px;
+  height: 332px;
+  overflow: visible;
+}
+
+.rd-wedge {
+  cursor: pointer;
+  transform-origin: 0 0;
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.rd-wedge path {
+  fill: var(--glass-strong);
+  stroke: var(--glass-edge);
+  stroke-width: 1.5;
+  transition: fill 0.16s ease, stroke 0.16s ease;
+}
+
+.rd-wedge:hover path,
+.rd-wedge:focus-visible path,
+.rd-wedge.active path {
+  fill: url(#appCoralGrad);
+  stroke: rgba(255, 255, 255, 0.55);
+}
+
+.rd-wedge:hover,
+.rd-wedge:focus-visible {
+  outline: none;
+  transform: scale(1.035);
+}
+
+.rd-wedge.needs-ff path {
+  opacity: 0.58;
+}
+
+.rd-wedge text.w-lbl {
+  fill: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.rd-wedge text.w-sub {
+  fill: var(--muted);
+  font-size: 9px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+
+.rd-wedge:hover text.w-lbl,
+.rd-wedge.active text.w-lbl,
+.rd-wedge:hover text.w-sub,
+.rd-wedge.active text.w-sub {
+  fill: #fff;
+}
+
+.rd-wheel-center {
+  position: absolute;
+  z-index: 4;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background: var(--glass-strong);
+  border: 1.5px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  text-align: center;
+  padding: 8px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22);
+}
+
+.rd-wheel-center.ok {
+  background: linear-gradient(135deg, #28c76f, #1ea858);
+  color: #fff;
+}
+
+.rd-wheel-center.err {
+  background: linear-gradient(135deg, #ff3b5c, #d92647);
+  color: #fff;
+}
+
+.rd-wheel-center strong {
+  font-size: 1.08rem;
+}
+
+.rd-wheel-center span {
+  font-size: 0.68rem;
+  color: var(--muted);
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rd-wheel-center.ok span,
+.rd-wheel-center.err span {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.rd-progress-ring {
+  stroke-dasharray: 120 290;
+  transform-origin: 0 0;
+  animation: rdSpin 0.9s linear infinite;
+}
+
+@keyframes rdSpin {
+  to { transform: rotate(360deg); }
+}
+
+.wheel-result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 14px;
+  font-size: 0.8rem;
+}
+
+/* Transparent Wheel Modal Dialog */
+dialog.wheel-modal {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  width: 400px;
+  max-width: calc(100vw - 24px);
+}
+
+dialog.wheel-modal[open] {
+  display: grid;
+  place-items: center;
+  animation: dialogPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+dialog.wheel-modal::backdrop {
+  background: rgba(8, 10, 18, 0.56);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.wheel-modal-inner {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 36px;
+}
+
+.wheel-modal-file {
+  padding: 4px 14px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wheel-modal-close {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+}
+
+@media (max-width: 960px) {
+  .converter-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
