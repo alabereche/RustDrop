@@ -25,9 +25,32 @@ static OG_VIDEO_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#"(?i)<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']"#)
         .expect("og video regex")
 });
+static OG_VIDEO_REV_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(?i)<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url|:url)?["']"#)
+        .expect("og video rev regex")
+});
+static IG_SHORTCODE_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"/(?:p|reel|reels|tv)/([A-Za-z0-9_-]{5,32})"#).expect("ig shortcode regex")
+});
 static IG_VIDEO_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r#"(?:"video_url"|"contentUrl")\s*:\s*"(https?:\\?/\\?/[^"]+\.mp4[^"]*)""#)
+    Regex::new(r#"(?:"video_url"|"contentUrl"|"playable_url_quality_hd"|"playable_url")\s*:\s*"(https?:[^"]+)""#)
         .expect("ig video regex")
+});
+static IG_VIDEO_TAG_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"(?i)<(?:video|source)[^>]+src=["'](https?://[^"']+)["']"#)
+        .expect("ig video tag regex")
+});
+static IG_VERSIONS_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#""video_versions"\s*:\s*(\[\{.*?\}\])"#).expect("ig video_versions regex")
+});
+static IG_LSD_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#""LSD"[^\{]*\{"token"\s*:\s*"([^"]+)""#).expect("ig lsd regex")
+});
+static IG_CSRF_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#""csrf_token"\s*:\s*"([^"]+)""#).expect("ig csrf regex")
+});
+static IG_CAPTION_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r#"class=["']CaptionUsername["'][^>]*>([^<]+)<"#).expect("ig author regex")
 });
 static TT_PLAY_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r#""playAddr"\s*:\s*"([^"]+)""#).expect("tt play regex")
@@ -45,14 +68,51 @@ static X_STATUS_RE: Lazy<Regex> = Lazy::new(|| {
 const DESKTOP_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36";
 
+const IG_APP_ID: &str = "936619743392459";
+const IG_GRAPHQL_DOC_IDS: &[&str] = &[
+    "8845758582119845",
+    "10015901848480474",
+    "27130156389949648",
+];
+
 fn unescape_json_url(raw: &str) -> String {
-    raw.replace("\\/", "/")
-        .replace("\\u0025", "%")
+    let mut s = raw.to_string();
+    for _ in 0..3 {
+        let next = s
+            .replace("\\\\/", "/")
+            .replace("\\/", "/")
+            .replace("\\u0025", "%")
+            .replace("\\u0026", "&")
+            .replace("\\u003C", "<")
+            .replace("\\u003E", ">")
+            .replace("\\u003D", "=")
+            .replace("\\u002F", "/")
+            .replace("\\u002f", "/")
+            .replace("\\u003a", ":")
+            .replace("\\u003A", ":")
+            .replace("\\u003f", "?")
+            .replace("\\u003F", "?")
+            .replace("\\u003d", "=")
+            .replace("&amp;", "&");
+        if next == s {
+            break;
+        }
+        s = next;
+    }
+    s.trim_end_matches('\\').to_string()
+}
+
+fn normalize_escaped_json_html(html: &str) -> String {
+    html.replace("\\\\\\\"", "\"")
+        .replace("\\\"", "\"")
+        .replace("\\\\/", "/")
+        .replace("\\/", "/")
         .replace("\\u0026", "&")
-        .replace("\\u003C", "<")
-        .replace("\\u003E", ">")
+        .replace("\\u0025", "%")
+        .replace("\\u002F", "/")
+        .replace("\\u002f", "/")
+        .replace("\\u003d", "=")
         .replace("\\u003D", "=")
-        .replace("&amp;", "&")
 }
 
 fn unescape_html(raw: &str) -> String {
@@ -60,6 +120,7 @@ fn unescape_html(raw: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&#x27;", "'")
+        .replace("&#x2F;", "/")
         .replace("&lt;", "<")
         .replace("&gt;", ">")
 }
@@ -507,81 +568,578 @@ pub async fn resolve_tiktok(url: &str) -> Result<VideoInfo, RustDropError> {
     })
 }
 
-/// Extract public Instagram Reels / Posts via embed page & OpenGraph fallback.
-pub async fn resolve_instagram(url: &str) -> Result<VideoInfo, RustDropError> {
-    let base = url.split('?').next().unwrap_or(url).trim_end_matches('/');
-    let candidates = [format!("{base}/embed/captioned/"), url.to_string()];
+fn extract_instagram_shortcode(url: &str) -> Option<String> {
+    IG_SHORTCODE_RE
+        .captures(url)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str().to_string())
+}
 
-    for target in candidates {
-        if let Ok(resp) = api_client()
+/// Convert an Instagram base64-like shortcode into its numeric media PK (`media_id`).
+fn instagram_shortcode_to_media_id(shortcode: &str) -> Option<u128> {
+    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    if shortcode.is_empty() || shortcode.len() > 20 {
+        return None;
+    }
+    let mut id: u128 = 0;
+    for b in shortcode.bytes() {
+        let idx = ALPHABET.iter().position(|&c| c == b)? as u128;
+        id = id.checked_mul(64)?.checked_add(idx)?;
+    }
+    Some(id)
+}
+
+fn extract_cookie_value(cookie_header: &str, name: &str) -> Option<String> {
+    for part in cookie_header.split(';') {
+        let trimmed = part.trim();
+        if let Some((k, v)) = trimmed.split_once('=') {
+            if k.trim().eq_ignore_ascii_case(name) {
+                let val = v.trim();
+                if !val.is_empty() {
+                    return Some(val.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn make_ig_format(id: &str, label: &str, sub_label: &str, url: String, height: u32) -> FormatOption {
+    let mut fmt = make_direct_format(
+        id,
+        label,
+        sub_label,
+        "mp4",
+        url,
+        height,
+        false,
+        DESKTOP_UA,
+        "instagram",
+    );
+    fmt.headers
+        .push(("Referer".into(), "https://www.instagram.com/".into()));
+    fmt
+}
+
+fn make_ig_audio_mp3(source_video_url: String) -> FormatOption {
+    let mut fmt = make_direct_format(
+        "ig_mp3_192",
+        "MP3 • 192 kbps",
+        "استخراج الصوت + غلاف",
+        "mp3",
+        source_video_url,
+        0,
+        true,
+        DESKTOP_UA,
+        "instagram",
+    );
+    fmt.headers
+        .push(("Referer".into(), "https://www.instagram.com/".into()));
+    fmt.transcode_to = Some("mp3".into());
+    fmt.target_bitrate = Some(192);
+    fmt
+}
+
+fn pick_best_from_video_versions(arr: &[Value]) -> Option<(String, u32)> {
+    let mut best: Option<(String, u32, u64)> = None;
+    for item in arr {
+        let Some(url) = item.get("url").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !url.starts_with("http") {
+            continue;
+        }
+        let w = item.get("width").and_then(|v| v.as_u64()).unwrap_or(0);
+        let h = item.get("height").and_then(|v| v.as_u64()).unwrap_or(0);
+        let score = w.saturating_mul(h).max(h);
+        if best.as_ref().map(|b| score > b.2).unwrap_or(true) {
+            best = Some((url.to_string(), h.min(4320) as u32, score));
+        }
+    }
+    best.map(|(u, h, _)| (u, if h > 0 { h } else { 1080 }))
+}
+
+fn build_ig_video_info(
+    source_url: &str,
+    video_id: String,
+    video_url: String,
+    height: u32,
+    title: String,
+    author: String,
+    thumb: String,
+    duration_seconds: u64,
+    view_count: u64,
+    client_used: &str,
+) -> VideoInfo {
+    let quality_label = if height >= 1000 {
+        format!("{height}p • فيديو إنستغرام")
+    } else if height >= 600 {
+        format!("{height}p • HD")
+    } else {
+        "MP4 • فيديو إنستغرام".to_string()
+    };
+    let clean_title = if title.trim().is_empty() {
+        "فيديو إنستغرام".to_string()
+    } else {
+        title.chars().take(120).collect()
+    };
+    let clean_author = if author.trim().is_empty() {
+        "Instagram".to_string()
+    } else {
+        author
+    };
+
+    VideoInfo {
+        video_id,
+        source_url: source_url.to_string(),
+        title: clean_title,
+        author: clean_author,
+        duration_seconds,
+        thumbnail_url: thumb.clone(),
+        best_thumbnail_url: thumb,
+        view_count,
+        client_used: client_used.to_string(),
+        user_agent: DESKTOP_UA.into(),
+        video_formats: vec![make_ig_format(
+            "ig_hd",
+            &quality_label,
+            "MP4 • Instagram",
+            video_url.clone(),
+            if height > 0 { height } else { 1080 },
+        )],
+        audio_formats: vec![make_ig_audio_mp3(video_url)],
+        captions: vec![],
+        platform: "Instagram".into(),
+        is_live: false,
+    }
+}
+
+fn parse_ig_media_json(source_url: &str, fallback_id: &str, media: &Value, client_used: &str) -> Option<VideoInfo> {
+    let mut video_url_and_h: Option<(String, u32)> = None;
+
+    if let Some(versions) = media.get("video_versions").and_then(|v| v.as_array()) {
+        video_url_and_h = pick_best_from_video_versions(versions);
+    }
+    if video_url_and_h.is_none() {
+        if let Some(u) = media
+            .get("video_url")
+            .or_else(|| media.get("playable_url_quality_hd"))
+            .or_else(|| media.get("playable_url"))
+            .and_then(|v| v.as_str())
+            .filter(|s| s.starts_with("http"))
+        {
+            let h = media
+                .pointer("/dimensions/height")
+                .or_else(|| media.get("original_height"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1080) as u32;
+            video_url_and_h = Some((unescape_json_url(u), h));
+        }
+    }
+
+    // Check carousel / sidecar children for the first video item
+    if video_url_and_h.is_none() {
+        if let Some(edges) = media
+            .pointer("/edge_sidecar_to_children/edges")
+            .and_then(|v| v.as_array())
+        {
+            for edge in edges {
+                if let Some(node) = edge.get("node") {
+                    if let Some(info) = parse_ig_media_json(source_url, fallback_id, node, client_used) {
+                        return Some(info);
+                    }
+                }
+            }
+        }
+        if let Some(items) = media.get("carousel_media").and_then(|v| v.as_array()) {
+            for item in items {
+                if let Some(info) = parse_ig_media_json(source_url, fallback_id, item, client_used) {
+                    return Some(info);
+                }
+            }
+        }
+    }
+
+    let (vurl, height) = video_url_and_h?;
+
+    let caption = media
+        .pointer("/edge_media_to_caption/edges/0/node/text")
+        .or_else(|| media.pointer("/caption/text"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("فيديو إنستغرام")
+        .to_string();
+
+    let author = media
+        .pointer("/owner/username")
+        .or_else(|| media.pointer("/user/username"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Instagram")
+        .to_string();
+
+    let thumb = media
+        .get("display_url")
+        .or_else(|| media.get("thumbnail_src"))
+        .or_else(|| media.pointer("/image_versions2/candidates/0/url"))
+        .and_then(|v| v.as_str())
+        .map(unescape_json_url)
+        .unwrap_or_default();
+
+    let duration = media
+        .get("video_duration")
+        .and_then(|v| v.as_f64())
+        .map(|f| f.round() as u64)
+        .unwrap_or(0);
+
+    let views = media
+        .get("video_view_count")
+        .or_else(|| media.get("video_play_count"))
+        .or_else(|| media.get("play_count"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+
+    let shortcode = media
+        .get("shortcode")
+        .or_else(|| media.get("code"))
+        .and_then(|v| v.as_str())
+        .unwrap_or(fallback_id)
+        .to_string();
+
+    Some(build_ig_video_info(
+        source_url,
+        shortcode,
+        vurl,
+        height,
+        caption,
+        author,
+        thumb,
+        duration,
+        views,
+        client_used,
+    ))
+}
+
+fn extract_ig_from_html(html: &str, source_url: &str, fallback_id: &str, client_used: &str) -> Option<VideoInfo> {
+    let normalized = normalize_escaped_json_html(html);
+
+    let mut video_candidate: Option<(String, u32)> = None;
+
+    // 1) Try `video_versions` JSON array (highest resolution MP4)
+    if let Some(m) = IG_VERSIONS_RE.captures(&normalized).and_then(|c| c.get(1)) {
+        if let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(m.as_str()) {
+            video_candidate = pick_best_from_video_versions(&arr);
+        }
+    }
+
+    // 2) Try JSON keys (`video_url`, `contentUrl`, `playable_url_quality_hd`, `playable_url`)
+    if video_candidate.is_none() {
+        for hay in [&normalized, html] {
+            if let Some(m) = IG_VIDEO_RE.captures(hay).and_then(|c| c.get(1)) {
+                let u = unescape_json_url(m.as_str());
+                if u.starts_with("http") && !u.contains("blank.mp4") {
+                    video_candidate = Some((u, 1080));
+                    break;
+                }
+            }
+        }
+    }
+
+    // 3) Try OpenGraph meta tags (both attribute orders)
+    if video_candidate.is_none() {
+        if let Some(m) = OG_VIDEO_RE
+            .captures(html)
+            .or_else(|| OG_VIDEO_REV_RE.captures(html))
+            .and_then(|c| c.get(1))
+        {
+            let u = unescape_html(m.as_str());
+            if u.starts_with("http") {
+                video_candidate = Some((u, 1080));
+            }
+        }
+    }
+
+    // 4) Try direct <video src="..."> / <source src="...">
+    if video_candidate.is_none() {
+        if let Some(m) = IG_VIDEO_TAG_RE.captures(html).and_then(|c| c.get(1)) {
+            let u = unescape_html(m.as_str());
+            if u.starts_with("http") && !u.starts_with("blob:") {
+                video_candidate = Some((u, 720));
+            }
+        }
+    }
+
+    let (vurl, height) = video_candidate?;
+
+    let title = OG_TITLE_RE
+        .captures(html)
+        .and_then(|c| c.get(1))
+        .map(|m| unescape_html(m.as_str()))
+        .unwrap_or_else(|| "فيديو إنستغرام".into());
+
+    let author = IG_CAPTION_RE
+        .captures(html)
+        .and_then(|c| c.get(1))
+        .map(|m| unescape_html(m.as_str().trim()))
+        .unwrap_or_else(|| "Instagram".into());
+
+    let thumb = OG_IMAGE_RE
+        .captures(html)
+        .and_then(|c| c.get(1))
+        .map(|m| unescape_html(m.as_str()))
+        .unwrap_or_default();
+
+    Some(build_ig_video_info(
+        source_url,
+        fallback_id.to_string(),
+        vurl,
+        height,
+        title,
+        author,
+        thumb,
+        0,
+        0,
+        client_used,
+    ))
+}
+
+async fn resolve_instagram_share_redirect(url: &str, cookie: Option<&str>) -> String {
+    let mut req = api_client()
+        .get(url)
+        .header("User-Agent", DESKTOP_UA)
+        .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        .header("Accept-Language", "en-US,en;q=0.9");
+    if let Some(c) = cookie {
+        req = req.header("Cookie", c);
+    }
+    if let Ok(resp) = req.send().await {
+        let final_url = resp.url().as_str().to_string();
+        if extract_instagram_shortcode(&final_url).is_some() {
+            return final_url;
+        }
+    }
+    url.to_string()
+}
+
+/// Extract public (or cookie-authenticated) Instagram Reels / Posts / TV / Share URLs
+/// using multi-strategy fallbacks: `/share/` redirect resolution, `/embed/captioned/` &
+/// `/embed/` Comet SSR double-escaped JSON parser, GraphQL `doc_id` rotation, and
+/// `/api/v1/media/{id}/info/` via shortcode->media_id decoding.
+pub async fn resolve_instagram(
+    url: &str,
+    user_cookies: Option<&str>,
+) -> Result<VideoInfo, RustDropError> {
+    let cookie = user_cookies
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+
+    // 1) Resolve `/share/reel/...` or `/share/...` redirects to canonical `/reel/SHORTCODE/`
+    let effective_url = if url.contains("/share/") || url.contains("instagr.am/") {
+        resolve_instagram_share_redirect(url, cookie).await
+    } else {
+        url.to_string()
+    };
+
+    let shortcode = extract_instagram_shortcode(&effective_url);
+    let fallback_id = shortcode.clone().unwrap_or_else(|| "instagram".into());
+    let mut scraped_lsd: Option<String> = None;
+    let mut scraped_csrf: Option<String> = cookie.and_then(|c| extract_cookie_value(c, "csrftoken"));
+
+    // 2) Try embed & main web pages with modern Sec-Fetch headers + double-escaped JSON parsing
+    let mut candidates: Vec<(String, &'static str)> = Vec::new();
+    if let Some(ref code) = shortcode {
+        candidates.push((format!("https://www.instagram.com/reel/{code}/embed/captioned/"), "ig_embed_reel"));
+        candidates.push((format!("https://www.instagram.com/p/{code}/embed/captioned/"), "ig_embed_cap"));
+        candidates.push((format!("https://www.instagram.com/p/{code}/embed/"), "ig_embed"));
+        candidates.push((format!("https://www.instagram.com/reel/{code}/"), "ig_web"));
+    } else {
+        let base = effective_url.split('?').next().unwrap_or(&effective_url).trim_end_matches('/');
+        candidates.push((format!("{base}/embed/captioned/"), "ig_embed_cap"));
+        candidates.push((format!("{base}/embed/"), "ig_embed"));
+        candidates.push((effective_url.clone(), "ig_web"));
+    }
+
+    for (target, tag) in candidates {
+        let mut req = api_client()
             .get(&target)
             .header("User-Agent", DESKTOP_UA)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
             .header("Accept-Language", "en-US,en;q=0.9")
-            .send()
-            .await
-        {
+            .header("Sec-Fetch-Dest", if target.contains("/embed") { "iframe" } else { "document" })
+            .header("Sec-Fetch-Mode", "navigate")
+            .header("Sec-Fetch-Site", "none")
+            .header("Upgrade-Insecure-Requests", "1");
+        if let Some(c) = cookie {
+            req = req.header("Cookie", c);
+        }
+        if let Ok(resp) = req.send().await {
             if !resp.status().is_success() {
                 continue;
             }
             if let Ok(html) = resp.text().await {
-                let video_url = OG_VIDEO_RE
-                    .captures(&html)
-                    .and_then(|c| c.get(1))
-                    .map(|m| unescape_html(m.as_str()))
-                    .or_else(|| {
-                        IG_VIDEO_RE
-                            .captures(&html)
-                            .and_then(|c| c.get(1))
-                            .map(|m| unescape_json_url(m.as_str()))
-                    });
+                if scraped_lsd.is_none() {
+                    scraped_lsd = IG_LSD_RE.captures(&html).and_then(|c| c.get(1)).map(|m| m.as_str().to_string());
+                }
+                if scraped_csrf.is_none() {
+                    scraped_csrf = IG_CSRF_RE.captures(&html).and_then(|c| c.get(1)).map(|m| m.as_str().to_string());
+                }
+                if let Some(info) = extract_ig_from_html(&html, url, &fallback_id, tag) {
+                    return Ok(info);
+                }
+            }
+        }
+    }
 
-                if let Some(vurl) = video_url {
-                    if vurl.starts_with("http") {
-                        let title = OG_TITLE_RE
-                            .captures(&html)
-                            .and_then(|c| c.get(1))
-                            .map(|m| unescape_html(m.as_str()))
-                            .unwrap_or_else(|| "فيديو إنستغرام".into());
-                        let thumb = OG_IMAGE_RE
-                            .captures(&html)
-                            .and_then(|c| c.get(1))
-                            .map(|m| unescape_html(m.as_str()))
-                            .unwrap_or_default();
+    // 3) Try Instagram GraphQL Relay query with multiple doc_ids
+    if let Some(ref code) = shortcode {
+        let lsd = scraped_lsd.unwrap_or_else(|| "AVqbxe3J_YA".to_string());
+        let variables = format!(r#"{{"shortcode":"{code}","fetch_tagged_user_count":null,"hoisted_comment_id":null,"hoisted_reply_id":null}}"#);
 
-                        return Ok(VideoInfo {
-                            video_id: "instagram".into(),
-                            source_url: url.to_string(),
-                            title,
-                            author: "Instagram".into(),
-                            duration_seconds: 0,
-                            thumbnail_url: thumb.clone(),
-                            best_thumbnail_url: thumb,
-                            view_count: 0,
-                            client_used: "instagram".into(),
-                            user_agent: DESKTOP_UA.into(),
-                            video_formats: vec![make_direct_format(
-                                "ig_hd",
-                                "1080p • فيديو إنستغرام",
-                                "MP4",
-                                "mp4",
-                                vurl,
-                                1080,
-                                false,
-                                DESKTOP_UA,
-                                "instagram",
-                            )],
-                            audio_formats: vec![],
-                            captions: vec![],
-                            platform: "Instagram".into(),
-                            is_live: false,
-                        });
+        for doc_id in IG_GRAPHQL_DOC_IDS {
+            let mut req = api_client()
+                .post("https://www.instagram.com/api/graphql")
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "*/*")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Origin", "https://www.instagram.com")
+                .header("Referer", format!("https://www.instagram.com/reel/{code}/"))
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Site", "same-origin")
+                .header("X-IG-App-ID", IG_APP_ID)
+                .header("X-ASBD-ID", "198387")
+                .header("X-FB-LSD", &lsd)
+                .header("X-Requested-With", "XMLHttpRequest")
+                .form(&[
+                    ("lsd", lsd.as_str()),
+                    ("doc_id", *doc_id),
+                    ("variables", variables.as_str()),
+                ]);
+            if let Some(ref csrf) = scraped_csrf {
+                req = req.header("X-CSRFToken", csrf);
+            }
+            if let Some(c) = cookie {
+                req = req.header("Cookie", c);
+            }
+
+            if let Ok(resp) = req.send().await {
+                if !resp.status().is_success() {
+                    continue;
+                }
+                if let Ok(json) = resp.json::<Value>().await {
+                    let media = json
+                        .pointer("/data/xdt_shortcode_media")
+                        .or_else(|| json.pointer("/data/shortcode_media"));
+                    if let Some(m) = media {
+                        if let Some(info) = parse_ig_media_json(url, code, m, "ig_graphql") {
+                            return Ok(info);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4) Try `/api/v1/media/{media_id}/info/` (especially strong when user provides Cookies)
+        if let Some(media_id) = instagram_shortcode_to_media_id(code) {
+            let api_url = format!("https://www.instagram.com/api/v1/media/{media_id}/info/");
+            let mut req = api_client()
+                .get(&api_url)
+                .header("User-Agent", DESKTOP_UA)
+                .header("Accept", "*/*")
+                .header("X-IG-App-ID", IG_APP_ID)
+                .header("X-ASBD-ID", "198387")
+                .header("X-Requested-With", "XMLHttpRequest")
+                .header("Referer", format!("https://www.instagram.com/reel/{code}/"));
+            if let Some(ref csrf) = scraped_csrf {
+                req = req.header("X-CSRFToken", csrf);
+            }
+            if let Some(c) = cookie {
+                req = req.header("Cookie", c);
+            }
+            if let Ok(resp) = req.send().await {
+                if resp.status().is_success() {
+                    if let Ok(json) = resp.json::<Value>().await {
+                        if let Some(item) = json.pointer("/items/0") {
+                            if let Some(info) = parse_ig_media_json(url, code, item, "ig_api_v1") {
+                                return Ok(info);
+                            }
+                        }
                     }
                 }
             }
         }
     }
 
-    Err(RustDropError::PlayabilityError(
-        "تعذّر استخراج فيديو إنستغرام (قد يكون الحساب خاصاً)".into(),
-    ))
+    let hint = if cookie.is_some() {
+        "تعذّر استخراج فيديو إنستغرام (قد يكون الحساب خاصاً أو Cookies منتهية الصلاحية)"
+    } else {
+        "تعذّر استخراج فيديو إنستغرام تلقائياً (إنستغرام يطلب تسجيل الدخول لبعض الـ Reels؛ يمكنك إضافة Cookies في الإعدادات المتقدمة)"
+    };
+    Err(RustDropError::PlayabilityError(hint.into()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_instagram_shortcode_and_media_id() {
+        assert_eq!(
+            extract_instagram_shortcode("https://www.instagram.com/reel/C5Abc_12-xy/?igsh=123"),
+            Some("C5Abc_12-xy".into())
+        );
+        assert_eq!(
+            extract_instagram_shortcode("https://www.instagram.com/reels/D9xyz12345/"),
+            Some("D9xyz12345".into())
+        );
+        assert_eq!(
+            extract_instagram_shortcode("https://www.instagram.com/someuser/p/B_k5q123456/"),
+            Some("B_k5q123456".into())
+        );
+        assert_eq!(instagram_shortcode_to_media_id("B"), Some(1));
+        assert_eq!(instagram_shortcode_to_media_id("BA"), Some(64));
+    }
+
+    #[test]
+    fn parses_double_escaped_comet_ssr_video_url() {
+        let html = r#"<script>var data = "{\"video_url\":\"https:\\\/\\\/scontent.cdninstagram.com\\\/v\\\/t50.mp4?a=1\u0026b=2\"}";</script>"#;
+        let info = extract_ig_from_html(html, "https://www.instagram.com/reel/ABC123/", "ABC123", "ig_embed")
+            .expect("should extract double-escaped video_url");
+        assert_eq!(
+            info.video_formats[0].video_url,
+            "https://scontent.cdninstagram.com/v/t50.mp4?a=1&b=2"
+        );
+        assert_eq!(info.audio_formats.len(), 1);
+        assert_eq!(info.audio_formats[0].transcode_to.as_deref(), Some("mp3"));
+    }
+
+    #[test]
+    fn parses_reversed_og_video_meta_tag() {
+        let html = r#"<meta content="https://cdn.example.com/reel.mp4?x=1&amp;y=2" property="og:video:secure_url" />"#;
+        let info = extract_ig_from_html(html, "https://www.instagram.com/p/XYZ999/", "XYZ999", "ig_web")
+            .expect("should extract reversed og:video tag");
+        assert_eq!(info.video_formats[0].video_url, "https://cdn.example.com/reel.mp4?x=1&y=2");
+    }
+
+    #[test]
+    fn parses_graphql_media_with_video_versions() {
+        let json: Value = serde_json::from_str(r#"{
+            "shortcode": "REEL1",
+            "video_duration": 14.6,
+            "video_view_count": 5400,
+            "owner": {"username": "rust_dev"},
+            "caption": {"text": "تجربة إنستغرام"},
+            "display_url": "https://cdn.example.com/cover.jpg",
+            "video_versions": [
+                {"width": 360, "height": 640, "url": "https://cdn.example.com/low.mp4"},
+                {"width": 1080, "height": 1920, "url": "https://cdn.example.com/hd.mp4"}
+            ]
+        }"#).unwrap();
+        let info = parse_ig_media_json("https://www.instagram.com/reel/REEL1/", "REEL1", &json, "ig_graphql")
+            .expect("should parse video_versions");
+        assert_eq!(info.video_formats[0].video_url, "https://cdn.example.com/hd.mp4");
+        assert_eq!(info.video_formats[0].height, 1920);
+        assert_eq!(info.author, "rust_dev");
+        assert_eq!(info.duration_seconds, 15);
+    }
+}
+

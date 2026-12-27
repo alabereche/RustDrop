@@ -406,7 +406,7 @@ fn spawn_task_monitor(
                     let mut final_video = snap.video_path.clone();
                     let mut audio_path = snap.audio_path.clone();
                     let mut note: Option<String> = None;
-                    let mut final_error: Option<String> = None;
+                    let final_error: Option<String> = None;
 
                     let out_dir = PathBuf::from(&output_dir);
                     let _ = std::fs::create_dir_all(&out_dir);
@@ -604,7 +604,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.2.0".to_string(),
+        app_version: "1.2.1".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_version: ff.version,

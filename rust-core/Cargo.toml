@@ -1,6 +1,6 @@
 [package]
 name = "rustdrop_core"
-version = "1.2.0"
+version = "1.2.1"
 edition = "2021"
 description = "Pure Rust YouTube & multi-platform extraction, chunked download, MP3/OGG/ID3 audio, and caption engine for Android"
 

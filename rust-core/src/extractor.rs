@@ -101,7 +101,9 @@ pub async fn resolve_any(
         }
         ParsedTarget::Facebook(url) => Ok(ResolveResult::Video(platforms::resolve_facebook(&url).await?)),
         ParsedTarget::TikTok(url) => Ok(ResolveResult::Video(platforms::resolve_tiktok(&url).await?)),
-        ParsedTarget::Instagram(url) => Ok(ResolveResult::Video(platforms::resolve_instagram(&url).await?)),
+        ParsedTarget::Instagram(url) => Ok(ResolveResult::Video(
+            platforms::resolve_instagram(&url, options.cookies.as_deref()).await?,
+        )),
         ParsedTarget::XTwitter(url) => Ok(ResolveResult::Video(platforms::resolve_x_twitter(&url).await?)),
         ParsedTarget::DirectMedia(url) => Ok(ResolveResult::Video(resolve_direct_media(&url).await?)),
         ParsedTarget::WebPage(url) => Ok(ResolveResult::Video(resolve_webpage_media(&url).await?)),
