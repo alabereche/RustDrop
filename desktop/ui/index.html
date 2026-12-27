@@ -32,7 +32,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.5.1</span>
+        <span class="version-pill">v1.5.2</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
@@ -565,6 +565,20 @@
               </div>
             </div>
 
+            <!-- Magnet & .torrent Default Handler -->
+            <div class="settings-card glass-panel full-span">
+              <div class="setting-row toggle-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">التطبيق الافتراضي لروابط Magnet وملفات <span dir="ltr">.torrent</span></h2>
+                  <span class="hint">يُتيح فتح روابط <span dir="ltr">magnet:</span> من المتصفح مباشرةً داخل تبويب التورنت في RustDrop (بدون فتح نسخة ثانية، ولا يتطلب صلاحيات مسؤول). إذا استمر ظهور تطبيق آخر مثل qBittorrent فاضغط الزر لاختيار RustDrop في إعدادات Windows.</span>
+                </div>
+                <div class="btn-row" style="gap:10px;align-items:center;flex-shrink:0;">
+                  <button type="button" class="glass-chip action-chip" id="btn-open-default-apps">إعدادات Windows</button>
+                  <input type="checkbox" id="setting-magnet-handler" class="apple-switch" />
+                </div>
+              </div>
+            </div>
+
             <!-- Floating Drop Bubble -->
             <div class="settings-card glass-panel">
               <div class="setting-row toggle-row">
@@ -581,7 +595,7 @@
               <div class="setting-row">
                 <div>
                   <h2 style="margin:0 0 3px;">تحديثات RustDrop</h2>
-                  <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.1</span>
+                  <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.2</span>
                 </div>
                 <div class="btn-row" style="gap:8px;">
                   <button type="button" class="btn-primary-sm" id="btn-check-update">فحص التحديثات</button>

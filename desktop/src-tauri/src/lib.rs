@@ -643,7 +643,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.1".to_string(),
+        app_version: "1.5.2".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -1208,6 +1208,257 @@ fn parse_convert_arg() -> Option<String> {
     None
 }
 
+static PENDING_EXTERNAL_TORRENT: Lazy<Mutex<Option<String>>> = Lazy::new(|| Mutex::new(None));
+
+fn parse_external_torrent_from_slice(args: &[String]) -> Option<String> {
+    for raw in args.iter().skip(1) {
+        let cleaned = raw.trim().trim_matches('"');
+        if cleaned.is_empty() || cleaned.starts_with('-') {
+            continue;
+        }
+        let lower = cleaned.to_ascii_lowercase();
+        if lower.starts_with("magnet:?")
+            && cleaned.len() <= 16_384
+            && !cleaned.chars().any(|c| c.is_control())
+        {
+            return Some(cleaned.to_string());
+        }
+        if lower.ends_with(".torrent") {
+            let p = Path::new(cleaned);
+            if p.is_file() {
+                if let Ok(meta) = std::fs::metadata(p) {
+                    if meta.len() > 0 && meta.len() <= 16 * 1024 * 1024 {
+                        let canonical = std::fs::canonicalize(p)
+                            .map(|cp| {
+                                let s = cp.to_string_lossy().to_string();
+                                s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+                            })
+                            .unwrap_or_else(|_| cleaned.to_string());
+                        return Some(canonical);
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn reg_add_sz(key: &str, value_name: Option<&str>, data: &str) -> Result<(), String> {
+    let mut cmd = Command::new("reg");
+    cmd.args(["add", key]);
+    if let Some(name) = value_name {
+        cmd.args(["/v", name]);
+    } else {
+        cmd.arg("/ve");
+    }
+    cmd.args(["/t", "REG_SZ", "/d", data, "/f"]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let status = cmd.output().map_err(|e| e.to_string())?.status;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("تعذّر تحديث سجل Windows للمفتاح {key}"))
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn reg_delete_key(key: &str) {
+    let mut cmd = Command::new("reg");
+    cmd.args(["delete", key, "/f"]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let _ = cmd.output();
+}
+
+#[cfg(target_os = "windows")]
+fn reg_delete_value(key: &str, name: &str) {
+    let mut cmd = Command::new("reg");
+    cmd.args(["delete", key, "/v", name, "/f"]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let _ = cmd.output();
+}
+
+#[tauri::command]
+fn get_magnet_handler_status() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("reg");
+        cmd.args([
+            "query",
+            r"HKCU\Software\Classes\RustDrop.Magnet\shell\open\command",
+        ]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let registered = cmd.output().map(|o| o.status.success()).unwrap_or(false);
+        if registered {
+            return true;
+        }
+        let mut c2 = Command::new("reg");
+        c2.args(["query", r"HKCU\Software\Classes\magnet\shell\open\command"]);
+        c2.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = c2.output() {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout).to_ascii_lowercase();
+                return text.contains("rustdrop");
+            }
+        }
+        false
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_magnet_handler_enabled(enabled: bool) -> Result<bool, String> {
+    #[cfg(target_os = "windows")]
+    {
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let exe_str = exe.to_string_lossy().to_string();
+            let cmd_val = format!(r#""{exe_str}" "%1""#);
+            let icon_val = format!(r#""{exe_str}",0"#);
+
+            // 1) Direct HKCU\Software\Classes\magnet handler (used when no UserChoice lock exists)
+            reg_add_sz(r"HKCU\Software\Classes\magnet", None, "URL:Magnet Protocol")?;
+            reg_add_sz(r"HKCU\Software\Classes\magnet", Some("URL Protocol"), "")?;
+            reg_add_sz(r"HKCU\Software\Classes\magnet\DefaultIcon", None, &icon_val)?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\magnet\shell\open\command",
+                None,
+                &cmd_val,
+            )?;
+
+            // 2) Named ProgIDs for Windows 10/11 Default Apps picker
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Magnet",
+                None,
+                "URL:RustDrop Magnet Link",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Magnet",
+                Some("URL Protocol"),
+                "",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Magnet\DefaultIcon",
+                None,
+                &icon_val,
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Magnet\shell\open\command",
+                None,
+                &cmd_val,
+            )?;
+
+            reg_add_sz(r"HKCU\Software\Classes\.torrent", None, "RustDrop.Torrent")?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\.torrent",
+                Some("Content Type"),
+                "application/x-bittorrent",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Torrent",
+                None,
+                "RustDrop Torrent File",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Torrent\DefaultIcon",
+                None,
+                &icon_val,
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\Classes\RustDrop.Torrent\shell\open\command",
+                None,
+                &cmd_val,
+            )?;
+
+            // 3) Official Windows RegisteredApplications + Capabilities entry
+            reg_add_sz(
+                r"HKCU\Software\RustDrop\Capabilities",
+                Some("ApplicationName"),
+                "RustDrop",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\RustDrop\Capabilities",
+                Some("ApplicationDescription"),
+                "RustDrop — محمّل الفيديو والتورنت الذكي",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\RustDrop\Capabilities\URLAssociations",
+                Some("magnet"),
+                "RustDrop.Magnet",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\RustDrop\Capabilities\FileAssociations",
+                Some(".torrent"),
+                "RustDrop.Torrent",
+            )?;
+            reg_add_sz(
+                r"HKCU\Software\RegisteredApplications",
+                Some("RustDrop"),
+                r"Software\RustDrop\Capabilities",
+            )?;
+            Ok(true)
+        } else {
+            // Only remove keys owned by RustDrop (don't clobber another client if it overwrote magnet)
+            let mut c_check = Command::new("reg");
+            c_check.args(["query", r"HKCU\Software\Classes\magnet\shell\open\command"]);
+            c_check.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(out) = c_check.output() {
+                if String::from_utf8_lossy(&out.stdout)
+                    .to_ascii_lowercase()
+                    .contains("rustdrop")
+                {
+                    reg_delete_key(r"HKCU\Software\Classes\magnet");
+                }
+            }
+            let mut t_check = Command::new("reg");
+            t_check.args(["query", r"HKCU\Software\Classes\.torrent"]);
+            t_check.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(out) = t_check.output() {
+                if String::from_utf8_lossy(&out.stdout)
+                    .to_ascii_lowercase()
+                    .contains("rustdrop.torrent")
+                {
+                    reg_delete_key(r"HKCU\Software\Classes\.torrent");
+                }
+            }
+            reg_delete_key(r"HKCU\Software\Classes\RustDrop.Magnet");
+            reg_delete_key(r"HKCU\Software\Classes\RustDrop.Torrent");
+            reg_delete_key(r"HKCU\Software\RustDrop\Capabilities");
+            reg_delete_value(r"HKCU\Software\RegisteredApplications", "RustDrop");
+            Ok(false)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enabled;
+        Err("تسجيل روابط Magnet مدعوم على Windows فقط".to_string())
+    }
+}
+
+#[tauri::command]
+fn open_windows_default_apps() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", "ms-settings:defaultapps"]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("متوفر على Windows فقط".to_string())
+    }
+}
+
+#[tauri::command]
+fn take_pending_external_torrent() -> Option<String> {
+    PENDING_EXTERNAL_TORRENT.lock().ok().and_then(|mut g| g.take())
+}
+
 fn init_app_state(app: &AppHandle) {
     let dir = app
         .path()
@@ -1412,8 +1663,22 @@ fn init_app_data_dir_only(app: &AppHandle) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let is_convert_mode = parse_convert_arg().is_some();
+    let mut builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+
+    // Keep right-click Radial Wheel (--convert) standalone & instant;
+    // enable Single-Instance forwarding for normal launches, magnet: links, and .torrent files.
+    if !is_convert_mode {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            use tauri::Emitter;
+            open_main_from_bubble(app.clone());
+            if let Some(src) = parse_external_torrent_from_slice(&args) {
+                let _ = app.emit("rustdrop://external-torrent", src);
+            }
+        }));
+    }
+
+    builder
         .setup(|app| {
             if let Some(target_file) = parse_convert_arg() {
                 // ULTRA-FAST PATH: Skip history load, remote config, and hidden main WebView2!
@@ -1472,6 +1737,13 @@ pub fn run() {
 
                 let _ = builder.build();
             } else {
+                // Capture magnet:/file.torrent startup argument before UI mounts (zero race condition)
+                let cli_args: Vec<String> = std::env::args().collect();
+                if let Some(src) = parse_external_torrent_from_slice(&cli_args) {
+                    if let Ok(mut g) = PENDING_EXTERNAL_TORRENT.lock() {
+                        *g = Some(src);
+                    }
+                }
                 // Normal launch: initialize full app state and create main window from config
                 init_app_state(app.handle());
                 if let Some(win_cfg) = app.config().app.windows.first() {
@@ -1533,6 +1805,10 @@ pub fn run() {
             close_wheel_window,
             get_context_menu_status,
             set_context_menu_enabled,
+            get_magnet_handler_status,
+            set_magnet_handler_enabled,
+            open_windows_default_apps,
+            take_pending_external_torrent,
             get_ffmpeg_options,
             start_ffmpeg_install,
             get_ffmpeg_install_state,
@@ -1617,7 +1893,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.1", "windows")
+        rustdrop_core::check_update_json("1.5.2", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;

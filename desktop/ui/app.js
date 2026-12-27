@@ -1974,6 +1974,40 @@
     });
   }
 
+  // ===== Magnet & .torrent Default Handler (Windows) =====
+  const magnetToggle = $("setting-magnet-handler");
+  if (magnetToggle) {
+    magnetToggle.addEventListener("change", async (e) => {
+      const want = e.target.checked;
+      magnetToggle.disabled = true;
+      try {
+        const enabled = await invoke("set_magnet_handler_enabled", { enabled: want });
+        magnetToggle.checked = Boolean(enabled);
+        toast(
+          enabled
+            ? "تم تسجيل RustDrop لروابط Magnet وملفات .torrent — اختره من إعدادات Windows إن كان هناك تطبيق آخر محدد."
+            : "تم إلغاء تسجيل روابط Magnet وملفات .torrent",
+          "ok"
+        );
+      } catch (err) {
+        magnetToggle.checked = !want;
+        toast(String(err), "err");
+      } finally {
+        magnetToggle.disabled = false;
+      }
+    });
+  }
+  const btnDefaultApps = $("btn-open-default-apps");
+  if (btnDefaultApps) {
+    btnDefaultApps.addEventListener("click", async () => {
+      try {
+        await invoke("open_windows_default_apps");
+      } catch (err) {
+        toast(String(err), "err");
+      }
+    });
+  }
+
   // ===== Auto-Update Check =====
   let pendingUpdateUrl = "";
   if ($("btn-check-update")) {
@@ -2084,8 +2118,28 @@
           bubbleToggle.checked = Boolean(await invoke("get_drop_bubble_status"));
         } catch (_) {}
       }
-      // Listen for drops from Floating Drop Bubble
+      if (magnetToggle) {
+        try {
+          magnetToggle.checked = Boolean(await invoke("get_magnet_handler_status"));
+        } catch (_) {}
+      }
+
+      const openExternalTorrentSource = (rawSrc) => {
+        const val = String(rawSrc || "").trim();
+        if (!val) return;
+        switchView("torrent");
+        if (trInput) {
+          trInput.value = val;
+          if ($("btn-clear-torrent")) $("btn-clear-torrent").hidden = false;
+        }
+        inspectTorrent(val);
+      };
+
+      // Listen for drops from Floating Drop Bubble & Single-Instance magnet:/.torrent links
       if (window.__TAURI__?.event?.listen) {
+        window.__TAURI__.event.listen("rustdrop://external-torrent", (event) => {
+          openExternalTorrentSource(event?.payload);
+        }).catch(() => {});
         window.__TAURI__.event.listen("rustdrop://bubble-state", (event) => {
           if (bubbleToggle) bubbleToggle.checked = Boolean(event?.payload);
         }).catch(() => {});
@@ -2095,19 +2149,13 @@
           const val = String(p.payload).trim();
           if (p.is_file) {
             if (val.toLowerCase().endsWith(".torrent")) {
-              switchView("torrent");
-              trInput.value = val;
-              $("btn-clear-torrent").hidden = false;
-              inspectTorrent(val);
+              openExternalTorrentSource(val);
             } else {
               switchView("converter");
               loadFileIntoConverter(val);
             }
           } else if (/^magnet:\?/i.test(val)) {
-            switchView("torrent");
-            trInput.value = val;
-            $("btn-clear-torrent").hidden = false;
-            inspectTorrent(val);
+            openExternalTorrentSource(val);
           } else {
             switchView("home");
             urlInput.value = val;
@@ -2118,6 +2166,11 @@
       }
       await refreshDesktopInfo();
       await pollTasks();
+      // Open any magnet:/file.torrent passed on cold launch (after listeners & settings are ready)
+      try {
+        const pendingTorrent = await invoke("take_pending_external_torrent");
+        if (pendingTorrent) openExternalTorrentSource(pendingTorrent);
+      } catch (_) {}
       pollTimer = setInterval(() => {
         pollTasks();
         if (torrentReady) pollTorrents();
