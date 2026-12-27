@@ -201,6 +201,7 @@ data class TorrentSettings(
     @SerialName("download_limit_kbps") val downloadLimitKbps: Int = 0,
     @SerialName("stop_seeding_on_complete") val stopSeedingOnComplete: Boolean = true,
     @SerialName("max_active_torrents") val maxActiveTorrents: Int = 2,
+    @SerialName("boost_trackers") val boostTrackers: Boolean = true,
     @SerialName("output_dir") val outputDir: String = "",
     @SerialName("state_dir") val stateDir: String = ""
 )
@@ -244,6 +245,8 @@ data class TorrentItemSnapshot(
     @SerialName("force_started") val forceStarted: Boolean = false,
     val finished: Boolean = false,
     @SerialName("output_folder") val outputFolder: String = "",
+    @SerialName("primary_file_path") val primaryFilePath: String? = null,
+    @SerialName("speed_history") val speedHistory: List<Long> = emptyList(),
     val error: String? = null,
     val files: List<TorrentFileEntry> = emptyList()
 )
@@ -254,6 +257,53 @@ data class AddTorrentRequest(
     @SerialName("output_dir") val outputDir: String? = null,
     @SerialName("only_files") val onlyFiles: List<Int>? = null,
     @SerialName("force_start") val forceStart: Boolean = false
+)
+
+@Serializable
+data class DiagEntry(
+    @SerialName("timestamp_ms") val timestampMs: Long = 0L,
+    val module: String = "",
+    val message: String = ""
+)
+
+@Serializable
+data class UpdateCheckResult(
+    @SerialName("current_version") val currentVersion: String = "",
+    @SerialName("latest_version") val latestVersion: String = "",
+    @SerialName("update_available") val updateAvailable: Boolean = false,
+    @SerialName("notes_ar") val notesAr: String = "",
+    @SerialName("download_url") val downloadUrl: String = "",
+    @SerialName("secondary_url") val secondaryUrl: String = "",
+    @SerialName("repo_url") val repoUrl: String = ""
+)
+
+@Serializable
+data class CompressPreset(
+    val id: String = "",
+    val label: String = "",
+    @SerialName("max_edge") val maxEdge: Int = 1920,
+    @SerialName("jpeg_quality") val jpegQuality: Int = 78,
+    val desc: String = ""
+)
+
+@Serializable
+data class BatchItemResult(
+    @SerialName("input_path") val inputPath: String = "",
+    @SerialName("output_path") val outputPath: String? = null,
+    val ok: Boolean = false,
+    val error: String? = null,
+    @SerialName("original_bytes") val originalBytes: Long = 0L,
+    @SerialName("output_bytes") val outputBytes: Long = 0L
+)
+
+@Serializable
+data class BatchConvertSummary(
+    val total: Int = 0,
+    val succeeded: Int = 0,
+    val failed: Int = 0,
+    @SerialName("total_original_bytes") val totalOriginalBytes: Long = 0L,
+    @SerialName("total_output_bytes") val totalOutputBytes: Long = 0L,
+    val items: List<BatchItemResult> = emptyList()
 )
 
 object Formatters {

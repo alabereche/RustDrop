@@ -1,15 +1,17 @@
-# RustDrop (رست دروب) — v1.4.1 (Windows & Android)
+# RustDrop (رست دروب) — v1.5.0 (Windows & Android)
 
-تطبيق **أندرويد** و **ويندوز (Tauri 2)** خفيف وسريع لتحميل الفيديوهات والصوتيات من YouTube و Facebook و TikTok و Instagram و X/Twitter والروابط المباشرة، **ومحرك BitTorrent نقي بلغة Rust (`librqbit 8.1.1`)** مع معاينة واختيار الملفات قبل البدء ورفع خفيف ذكي تلقائي، بالإضافة إلى **محوّل صيغ دائري ذكي فوري (Smart Radial Wheel)** ومثبّت **FFmpeg سريع بـ 8 اتصالات متوازية عبر GitHub CDN**، بواجهة عربية **RTL** بتصميم **Apple Liquid Glass + Neumorphism**.
+تطبيق **أندرويد** و **ويندوز (Tauri 2)** خفيف وسريع لتحميل الفيديوهات والصوتيات من YouTube و Facebook و TikTok و Instagram و X/Twitter والروابط المباشرة، **ومحرك BitTorrent احترافي نقي بلغة Rust (`librqbit 8.1.1`)** مع تسريع Trackers وتحديث حدود السرعة فوراً، بالإضافة إلى **محوّل صيغ دائري ذكي فوري (Smart Radial Wheel)** مع **الضغط الذكي وتحويل دفعات الصور (Batch)**، و**كرة السحب العائمة (Drop Bubble)** على ويندوز، و**سجل الأخطاء التشخيصي الآمن**، و**فحص التحديثات التلقائي**، ومثبّت **FFmpeg سريع بـ 8 اتصالات متوازية عبر GitHub CDN**، بواجهة عربية **RTL** بتصميم **Apple Liquid Glass + Neumorphism**.
 
-## التحميل المباشر (v1.4.1)
-- **Windows x64 v1.4.1 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.4.1-windows-x64-setup.exe`](releases/RustDrop-v1.4.1-windows-x64-setup.exe) (~5.8 MB)
-- **Windows x64 v1.4.1 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.4.1-windows-x64-portable.zip`](releases/RustDrop-v1.4.1-windows-x64-portable.zip) (~7.6 MB — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
-- **Android arm64-v8a v1.4.1 (APK موقّع):** [`releases/RustDrop-v1.4.1-arm64-v8a.apk`](releases/RustDrop-v1.4.1-arm64-v8a.apk) (~10.3 MB)
+## التحميل المباشر (v1.5.0)
+- **Windows x64 v1.5.0 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.5.0-windows-x64-setup.exe`](releases/RustDrop-v1.5.0-windows-x64-setup.exe) (~5.84 MiB / 6,127,870 bytes)
+- **Windows x64 v1.5.0 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.5.0-windows-x64-portable.zip`](releases/RustDrop-v1.5.0-windows-x64-portable.zip) (~7.65 MiB / 8,025,507 bytes — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
+- **Android arm64-v8a v1.5.0 (APK موقّع v2):** [`releases/RustDrop-v1.5.0-arm64-v8a.apk`](releases/RustDrop-v1.5.0-arm64-v8a.apk) (~11.96 MiB / 12,546,210 bytes)
 
 ## المميزات الأساسية
-- **محرك Rust نقي مشترك (`rust-core`):** يُشغّل نسختي Android و Windows بنفس المنطق.
-- **دعم BitTorrent الاحترافي الآمن (v1.4.1):** روابط `magnet:` وملفات `.torrent` (بحد أمان 16 MB)، معاينة واختيار الملفات قبل البدء وتعديلها لاحقاً، إيقاف مؤقت / استئناف / **بدء إجباري (Force Start)**، حفظ الحالة والاستكمال التلقائي (`fastresume`)، **وضع الرفع الذكي الخفيف** افتراضياً (`20 KB/s` + إيقاف الرفع تلقائياً عند `100%`)، حماية ضد path traversal، وبدون أي خادم HTTP مفتوح.
+- **محرك Rust نقي مشترك (`rust-core v1.5.0`):** يُشغّل نسختي Android و Windows بنفس المنطق (`media_tools`، `diag`، `updater`، `torrent`).
+- **BitTorrent Pro (v1.5.0):** روابط `magnet:` وملفات `.torrent` (بحد أمان 16 MB)، تسريع تلقائي بالـ Trackers العامة (`boost_trackers` مع إزالة التكرار وترميز RFC 3986)، **تطبيق حدود السرعة فوراً بدون إعادة تشغيل** (`ArcSwapOption`)، إغلاق آمن يحفظ `fastresume` و `dht.json`، رسوم بيانية للسرعة (Sparklines)، بحث وتصفية بالامتداد داخل نافذة اختيار الملفات، فتح الملف المكتمل مباشرةً مع فحص احتواء المسار، إيقاف الكل (`Pause All`)، **خدمة خلفية `TorrentForegroundService` على أندرويد** مع زر إيقاف الكل، و**إيقاف/استئناف تلقائي حسب Wi-Fi Only**، وتنظيف ملفات `picked_*.torrent` المؤقتة تلقائياً.
+- **المحوّل والضغط الذكي (v1.5.0):** محرك صور وPDF نقي بلغة Rust (`JPG`/`PNG`/`WEBP`/`PDF`)، أوضاع **ضغط ذكي** (`balanced` 1920px، `compact` 1280px، `whatsapp` 1080px للصور + H.264 CRF 28 للفيديو عبر FFmpeg)، **تحويل دفعات (Batch)** على Windows و Android (`ConverterSheet`)، وعجلة التحويل الدائرية السريعة على سطح المكتب.
+- **أدوات يومية ذكية (v1.5.0):** **كرة السحب العائمة (Drop Bubble)** على ويندوز (اختيارية، تقبل الروابط و`magnet:` و`.torrent` والوسائط)، **سجل أخطاء تشخيصي آمن** (50 مدخل مع إزالة تلقائية للكوكيز ومفاتيح `Bearer`/`Cookie`/`SID` ونسخ آخر خطأ)، و**فحص التحديثات** عبر HTTPS فقط من `version.json` على GitHub.
 - **بروتوكول InnerTube محدّث (2026) مع نظام ضد التوقف السحابي:** تدوير تلقائي بين عدة عملاء (`VISIONOS` → `IOS_PRODUCER` → `IOS` → `ANDROID` → `WEB_EMBEDDED_PLAYER` → `ANDROID_VR`) مع تحديث `clients.json` عن بُعد من GitHub.
 - **صيغ صوت حقيقية بدون FFmpeg:** ترميز `MP3` (320 / 192 / 128 kbps) عبر LAME مع وسوم **ID3v2.3 العربية** وصورة الغلاف `APIC`، بالإضافة إلى `OGG Opus` (بدون فقد جودة)، `M4A`، و `WAV`.
 - **أدوات إضافية:** حفظ الغلاف HD، تحميل الترجمة (`SRT` / `VTT` / `TXT`)، قص مقطع (`FFmpeg` على الويندوز أو مدمج)، قوائم التشغيل، مشغّل صوت مصغّر، ورصد ذكي للحافظة.

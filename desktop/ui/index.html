@@ -32,7 +32,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.4.1</span>
+        <span class="version-pill">v1.5.0</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
@@ -106,7 +106,7 @@
         <div class="engine-card neu-well">
           <div class="engine-row">
             <span class="status-dot ok" id="engine-dot" aria-hidden="true"></span>
-            <strong id="sidebar-engine-ver">Rust Core • v1.4.1</strong>
+            <strong id="sidebar-engine-ver">Rust Core • v1.5.0</strong>
           </div>
           <div class="engine-sub">
             <span id="sidebar-config-label">العملاء: built-in</span>
@@ -276,10 +276,15 @@
               <h1 id="torrent-heading" class="page-title">التورنت الذكي</h1>
               <p class="page-subtitle">محرك BitTorrent نقي بلغة Rust مع اختيار الملفات قبل البدء، استكمال، بدء إجباري، ورفع خفيف تلقائي.</p>
             </div>
-            <button type="button" class="glass-chip action-chip" id="btn-torrent-settings-jump">
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
-              <span id="torrent-policy-pill">الرفع الذكي: 20 KB/s</span>
-            </button>
+            <div class="btn-row" style="gap:8px;">
+              <button type="button" class="glass-chip action-chip" id="btn-torrent-pause-all" hidden>
+                <span>إيقاف الكل</span>
+              </button>
+              <button type="button" class="glass-chip action-chip" id="btn-torrent-settings-jump">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+                <span id="torrent-policy-pill">الرفع الذكي: 20 KB/s</span>
+              </button>
+            </div>
           </div>
 
           <div class="hero-card glass-panel" id="torrent-drop-zone">
@@ -384,6 +389,34 @@
               </p>
             </div>
           </div>
+
+          <!-- Batch Convert & Smart Compress Card -->
+          <div class="settings-card glass-panel" id="batch-convert-card">
+            <div class="setting-row">
+              <div>
+                <h2 style="margin:0 0 3px;">تحويل وضغط دفعة ملفات (Batch)</h2>
+                <p class="card-desc">اختر عدة صور أو صوتيات أو فيديوهات لتحويلها أو ضغطها كلها دفعة واحدة في مكانها.</p>
+              </div>
+              <div class="btn-row" style="gap:8px;align-items:center;">
+                <select id="batch-target-select" class="neu-select compact" dir="ltr" aria-label="الصيغة المستهدفة للدفعة">
+                  <option value="compress:whatsapp">ضغط واتساب (1080px)</option>
+                  <option value="compress:compact">ضغط مضغوط (1280px)</option>
+                  <option value="compress:balanced">ضغط متوازن (1920px)</option>
+                  <option value="jpg">JPG</option>
+                  <option value="png">PNG</option>
+                  <option value="webp">WEBP</option>
+                  <option value="pdf">PDF</option>
+                  <option value="mp3">MP3 (320kbps)</option>
+                  <option value="wav">WAV</option>
+                  <option value="compress">ضغط فيديو (FFmpeg)</option>
+                </select>
+                <button type="button" class="btn-primary-sm" id="btn-batch-pick">اختيار عدة ملفات</button>
+              </div>
+            </div>
+            <div class="wheel-result-bar neu-well" id="batch-result-bar" hidden>
+              <span id="batch-result-text">—</span>
+            </div>
+          </div>
         </section>
 
         <!-- SETTINGS VIEW -->
@@ -455,7 +488,7 @@
               <div class="status-list">
                 <div class="status-item neu-well">
                   <span>إصدار المحرّك</span>
-                  <strong id="setting-engine-ver">Rust Core • v1.4.1</strong>
+                  <strong id="setting-engine-ver">Rust Core • v1.5.0</strong>
                 </div>
                 <div class="status-item neu-well">
                   <span>قاعدة العملاء السحابية</span>
@@ -507,6 +540,13 @@
                 </div>
                 <input type="checkbox" id="tr-stop-seeding" class="apple-switch" checked />
               </div>
+              <div class="setting-row toggle-row">
+                <div>
+                  <label for="tr-boost-trackers">تسريع روابط Magnet بالـ Trackers الذكية</label>
+                  <span class="hint">يُضيف Trackers عامة موثوقة تلقائياً لتسريع إيجاد الـ Peers وقراءة الملفات. حدود السرعة تُطبَّق فوراً!</span>
+                </div>
+                <input type="checkbox" id="tr-boost-trackers" class="apple-switch" checked />
+              </div>
             </div>
 
             <!-- Windows Explorer Context Menu -->
@@ -518,6 +558,47 @@
                 </div>
                 <input type="checkbox" id="setting-context-menu" class="apple-switch" checked />
               </div>
+            </div>
+
+            <!-- Floating Drop Bubble -->
+            <div class="settings-card glass-panel">
+              <div class="setting-row toggle-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">كرة السحب العائمة (Drop Bubble)</h2>
+                  <span class="hint">أيقونة زجاجية صغيرة على سطح المكتب؛ اسحب عليها أي رابط أو magnet أو صورة أو ملف للعمل فوراً.</span>
+                </div>
+                <input type="checkbox" id="setting-drop-bubble" class="apple-switch" />
+              </div>
+            </div>
+
+            <!-- Auto-Update Check -->
+            <div class="settings-card glass-panel">
+              <div class="setting-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">تحديثات RustDrop</h2>
+                  <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.0</span>
+                </div>
+                <div class="btn-row" style="gap:8px;">
+                  <button type="button" class="btn-primary-sm" id="btn-check-update">فحص التحديثات</button>
+                  <button type="button" class="glass-chip action-chip" id="btn-open-update" hidden>تحميل التحديث</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Diagnostic Error Log -->
+            <div class="settings-card glass-panel full-span" id="diag-card">
+              <div class="setting-row">
+                <div>
+                  <h2 style="margin:0 0 3px;">سجل الأخطاء التشخيصي الآمن</h2>
+                  <span class="hint">يُخفي الكوكيز ورموز الجلسة تلقائياً — يفيد في تشخيص أي خطأ عند تغيّر منصة مثل YouTube أو Instagram.</span>
+                </div>
+                <div class="btn-row" style="gap:8px;">
+                  <button type="button" class="glass-chip action-chip" id="btn-diag-refresh">تحديث</button>
+                  <button type="button" class="btn-primary-sm" id="btn-diag-copy-last">نسخ آخر خطأ</button>
+                  <button type="button" class="glass-chip action-chip" id="btn-diag-clear">مسح</button>
+                </div>
+              </div>
+              <pre class="diag-log-box neu-well" id="diag-log-box" dir="rtl">لا توجد أخطاء مسجّلة.</pre>
             </div>
 
             <!-- Advanced Settings -->
@@ -752,9 +833,14 @@
       <div class="pl-toolbar">
         <span class="mini-pill" id="tp-hash-badge" dir="ltr">—</span>
         <div class="btn-row" style="gap:8px;">
-          <button type="button" class="link-btn" id="btn-tp-select-all">تحديد الكل</button>
-          <button type="button" class="link-btn" id="btn-tp-deselect-all">إلغاء الكل</button>
+          <button type="button" class="link-btn" id="btn-tp-select-all">تحديد المطابق</button>
+          <button type="button" class="link-btn" id="btn-tp-deselect-all">إلغاء المطابق</button>
         </div>
+      </div>
+
+      <div class="tp-filter-bar">
+        <input type="text" id="tp-search" class="neu-input-sm wide" placeholder="بحث داخل أسماء الملفات..." autocomplete="off" />
+        <div class="tp-ext-chips" id="tp-ext-chips"></div>
       </div>
 
       <div class="pl-items scroller" id="tp-files-list"></div>

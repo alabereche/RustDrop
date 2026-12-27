@@ -1,6 +1,7 @@
 package com.rustdrop.app.ui
 
 import android.app.Application
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -9,15 +10,20 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.rustdrop.app.BuildConfig
 import com.rustdrop.app.RustBridge
+import com.rustdrop.app.data.AddTorrentRequest
 import com.rustdrop.app.data.ApiResponse
 import com.rustdrop.app.data.AppSettings
+import com.rustdrop.app.data.BatchConvertSummary
 import com.rustdrop.app.data.CaptionTrack
+import com.rustdrop.app.data.DiagEntry
 import com.rustdrop.app.data.DownloadHistoryStore
 import com.rustdrop.app.data.DownloadItem
 import com.rustdrop.app.data.DownloadRequest
@@ -28,15 +34,16 @@ import com.rustdrop.app.data.PlaylistItem
 import com.rustdrop.app.data.ResolveOptions
 import com.rustdrop.app.data.ResolveResult
 import com.rustdrop.app.data.SettingsStore
-import com.rustdrop.app.data.AddTorrentRequest
 import com.rustdrop.app.data.ThemeMode
 import com.rustdrop.app.data.TorrentItemSnapshot
 import com.rustdrop.app.data.TorrentPreview
 import com.rustdrop.app.data.TorrentSettings
+import com.rustdrop.app.data.UpdateCheckResult
 import com.rustdrop.app.engine.AudioPlayerManager
 import com.rustdrop.app.engine.DownloadService
 import com.rustdrop.app.engine.MediaMuxerHelper
 import com.rustdrop.app.engine.MiniPlayerState
+import com.rustdrop.app.engine.TorrentForegroundService
 import com.rustdrop.app.engine.VaultAuthHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -122,17 +129,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var torrentReady = false
     private var torrentPollJob: Job? = null
 
+    // v1.5.0 Diagnostics, Updater & Image Converter/Batch state
+    private val _diagLogs = MutableStateFlow<List<DiagEntry>>(emptyList())
+    val diagLogs: StateFlow<List<DiagEntry>> = _diagLogs.asStateFlow()
+
+    private val _updateResult = MutableStateFlow<UpdateCheckResult?>(null)
+    val updateResult: StateFlow<UpdateCheckResult?> = _updateResult.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+    private val _showConverterSheet = MutableStateFlow(false)
+    val showConverterSheet: StateFlow<Boolean> = _showConverterSheet.asStateFlow()
+
+    private val _isConvertingBatch = MutableStateFlow(false)
+    val isConvertingBatch: StateFlow<Boolean> = _isConvertingBatch.asStateFlow()
+
+    private val _converterStatus = MutableStateFlow<String?>(null)
+    val converterStatus: StateFlow<String?> = _converterStatus.asStateFlow()
+
     private var lastAutoPasted: String = ""
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     init {
         DownloadHistoryStore.init(application)
+        cleanupStalePickedTorrents(application, maxAgeMs = 5 * 60_000L)
         registerWifiAutoResume(application)
         refreshRemoteConfigSilently()
     }
 
     val engineVersion: String by lazy {
-        runCatching { RustBridge.nativeEngineVersion() }.getOrDefault("Rust Core • v1.4.0")
+        runCatching { RustBridge.nativeEngineVersion() }.getOrDefault("Rust Core • v1.5.0")
     }
 
     fun selectTab(tab: NavTab) {
@@ -603,6 +630,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         it.status == DownloadStatus.PAUSED && it.waitingForWifi
                     }
                     waiting.forEach { resumeDownload(it) }
+                    if (torrentReady && settings.value.wifiOnly && isOnWifi(ctx)) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { RustBridge.nativeTorrentResumeWifi() }
+                            refreshTorrentsOnce()
+                        }
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (torrentReady && settings.value.wifiOnly && !isOnWifi(ctx)) {
+                        viewModelScope.launch(Dispatchers.IO) {
+                            runCatching { RustBridge.nativeTorrentPauseAll() }
+                            refreshTorrentsOnce()
+                        }
+                    }
                 }
             }
             cm.registerNetworkCallback(req, cb)
@@ -636,8 +678,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissTorrentSheet() {
+        val prev = _torrentPreview.value
         _torrentPreview.value = null
         _editingTorrent.value = null
+        if (prev != null) {
+            deletePickedTorrentIfTemp(prev.source)
+        }
     }
 
     fun openTorrentEditSheet(item: TorrentItemSnapshot) {
@@ -690,7 +736,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             json.decodeFromString<ApiResponse<List<TorrentItemSnapshot>>>(raw)
         }.getOrNull()
         if (parsed?.ok == true && parsed.data != null) {
-            _torrents.value = parsed.data
+            val list = parsed.data
+            _torrents.value = list
+            val active = list.filter { it.state == "downloading" || it.state == "initializing" }
+            val ctx = getApplication<Application>()
+            if (active.isNotEmpty()) {
+                val totalDown = active.sumOf { it.downSpeedBps }
+                val totalUp = active.sumOf { it.upSpeedBps }
+                TorrentForegroundService.update(ctx, active.size, totalDown, totalUp)
+            } else {
+                TorrentForegroundService.stop(ctx)
+            }
         }
     }
 
@@ -810,6 +866,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { RustBridge.nativeTorrentAdd(reqJson) }
                     .getOrElse { """{"ok":false,"error":"${it.message}"}""" }
             }
+            deletePickedTorrentIfTemp(preview.source)
             val parsed = runCatching { json.decodeFromString<ApiResponse<TorrentItemSnapshot>>(raw) }.getOrNull()
             if (parsed?.ok == true) {
                 Toast.makeText(
@@ -850,6 +907,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pauseAllTorrents() {
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeTorrentPauseAll() }.getOrDefault("")
+            }
+            val parsed = runCatching { json.decodeFromString<ApiResponse<Int>>(raw) }.getOrNull()
+            val count = parsed?.data ?: 0
+            Toast.makeText(
+                ctx,
+                if (count > 0) "تم إيقاف $count تورنت" else "لا توجد تورنتات نشطة حالياً",
+                Toast.LENGTH_SHORT
+            ).show()
+            refreshTorrentsOnce()
+        }
+    }
+
     fun resumeTorrent(id: Int, forceStart: Boolean) {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
@@ -871,6 +945,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Toast.LENGTH_SHORT
             ).show()
             refreshTorrentsOnce()
+        }
+    }
+
+    fun openTorrentPrimaryFile(item: TorrentItemSnapshot) {
+        val ctx = getApplication<Application>()
+        val path = item.primaryFilePath
+        if (path.isNullOrBlank()) {
+            openTorrentFolder(item)
+            return
+        }
+        val file = File(path)
+        if (!file.exists()) {
+            Toast.makeText(ctx, "تعذّر العثور على الملف، سيتم فتح المجلد", Toast.LENGTH_SHORT).show()
+            openTorrentFolder(item)
+            return
+        }
+        val uri = runCatching {
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", file)
+        }.getOrNull() ?: run {
+            openTorrentFolder(item)
+            return
+        }
+        val ext = file.extension.lowercase()
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { ctx.startActivity(intent) }.onFailure {
+            Toast.makeText(ctx, "لا يوجد تطبيق مناسب لفتح .$ext", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -909,6 +1013,200 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // ===== v1.5.0 Diagnostics, Updater & Pure-Rust Image Converter/Batch =====
+    fun refreshDiagLogs() {
+        if (!RustBridge.isLoaded) return
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeGetDiagLogs() }.getOrDefault("")
+            }
+            val parsed = runCatching {
+                json.decodeFromString<ApiResponse<List<DiagEntry>>>(raw)
+            }.getOrNull()
+            if (parsed?.ok == true && parsed.data != null) {
+                _diagLogs.value = parsed.data
+            }
+        }
+    }
+
+    fun copyLastDiagError() {
+        val ctx = getApplication<Application>()
+        val latest = _diagLogs.value.firstOrNull() ?: return
+        val formatted = "[${latest.module}] ${latest.message}"
+        runCatching {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            cm?.setPrimaryClip(ClipData.newPlainText("RustDrop Error", formatted))
+            Toast.makeText(ctx, "تم نسخ آخر خطأ منقّى", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun clearDiagLogs() {
+        if (!RustBridge.isLoaded) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeClearDiagLogs() }
+            }
+            _diagLogs.value = emptyList()
+            Toast.makeText(getApplication(), "تم مسح سجل التشخيص", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun checkForUpdate() {
+        val ctx = getApplication<Application>()
+        if (!RustBridge.isLoaded || _isCheckingUpdate.value) return
+        _isCheckingUpdate.value = true
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) {
+                runCatching { RustBridge.nativeCheckUpdate(BuildConfig.VERSION_NAME, "android") }
+                    .getOrElse { """{"ok":false,"error":"${it.message}"}""" }
+            }
+            _isCheckingUpdate.value = false
+            val parsed = runCatching {
+                json.decodeFromString<ApiResponse<UpdateCheckResult>>(raw)
+            }.getOrNull()
+            if (parsed?.ok == true && parsed.data != null) {
+                _updateResult.value = parsed.data
+                val msg = if (parsed.data.updateAvailable) {
+                    "يتوفر إصدار جديد: v${parsed.data.latestVersion}"
+                } else {
+                    "أنت تستخدم أحدث إصدار (v${parsed.data.currentVersion})"
+                }
+                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(ctx, parsed?.error ?: "تعذّر فحص التحديثات", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun openUpdateUrl(url: String) {
+        if (!url.startsWith("https://")) return
+        val ctx = getApplication<Application>()
+        runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            ctx.startActivity(intent)
+        }.onFailure {
+            Toast.makeText(ctx, "تعذّر فتح رابط التحديث", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun openConverterSheet() {
+        _converterStatus.value = null
+        _showConverterSheet.value = true
+    }
+
+    fun dismissConverterSheet() {
+        if (_isConvertingBatch.value) return
+        _showConverterSheet.value = false
+    }
+
+    fun processBatchImages(uris: List<Uri>, targetFormat: String) {
+        if (uris.isEmpty() || _isConvertingBatch.value) return
+        if (!RustBridge.isLoaded) {
+            _converterStatus.value = "محرك Rust غير محمّل"
+            return
+        }
+        val ctx = getApplication<Application>()
+        _isConvertingBatch.value = true
+        _converterStatus.value = "جاري تجهيز ${uris.size} صورة..."
+
+        viewModelScope.launch {
+            val tempDir = File(ctx.cacheDir, "batch_in_${System.currentTimeMillis()}").apply { mkdirs() }
+            val outDir = run {
+                val baseOut = android.os.Environment.getExternalStoragePublicDirectory(
+                    android.os.Environment.DIRECTORY_DOWNLOADS
+                )
+                val pub = File(File(baseOut, "RustDrop"), "Converted").also { it.mkdirs() }
+                if (pub.exists() && pub.canWrite()) {
+                    pub
+                } else {
+                    File(ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS) ?: ctx.filesDir, "Converted").also {
+                        it.mkdirs()
+                    }
+                }
+            }
+
+            val resultMsg = withContext(Dispatchers.IO) {
+                try {
+                    val tempInputs = mutableListOf<String>()
+                    uris.forEachIndexed { idx, uri ->
+                        val mime = ctx.contentResolver.getType(uri)
+                        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                            ?.lowercase()
+                            ?.takeIf { it.matches(Regex("^[a-z0-9]{2,5}$")) }
+                            ?: "jpg"
+                        val dst = File(tempDir, "img_${idx + 1}.$ext")
+                        ctx.contentResolver.openInputStream(uri)?.use { input ->
+                            dst.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        if (dst.exists() && dst.length() > 0L) {
+                            tempInputs.add(dst.absolutePath)
+                        }
+                    }
+
+                    if (tempInputs.isEmpty()) {
+                        return@withContext "تعذّر قراءة الصور المحددة"
+                    }
+
+                    val inputsJson = json.encodeToString(tempInputs)
+                    val raw = runCatching {
+                        RustBridge.nativeBatchProcessImages(inputsJson, targetFormat, outDir.absolutePath)
+                    }.getOrDefault("")
+                    val parsed = runCatching {
+                        json.decodeFromString<ApiResponse<BatchConvertSummary>>(raw)
+                    }.getOrNull()
+
+                    if (parsed?.ok == true && parsed.data != null) {
+                        val s = parsed.data
+                        val savedPct = if (s.totalOriginalBytes > 0L && s.totalOutputBytes > 0L) {
+                            val diff = ((s.totalOriginalBytes - s.totalOutputBytes).toDouble() / s.totalOriginalBytes.toDouble()) * 100.0
+                            if (diff > 1.0) " • توفير ${String.format("%.0f", diff)}%" else ""
+                        } else ""
+                        "تم بنجاح: ${s.succeeded}/${s.total}$savedPct (${Formatters.formatBytes(s.totalOriginalBytes)} ← ${Formatters.formatBytes(s.totalOutputBytes)})"
+                    } else {
+                        parsed?.error ?: "فشل تحويل الدفعة"
+                    }
+                } finally {
+                    runCatching { tempDir.deleteRecursively() }
+                }
+            }
+
+            _isConvertingBatch.value = false
+            _converterStatus.value = resultMsg
+            Toast.makeText(ctx, resultMsg, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun cleanupStalePickedTorrents(ctx: Context, maxAgeMs: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                ctx.cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("picked_") && f.name.endsWith(".torrent")) {
+                        if (now - f.lastModified() >= maxAgeMs) {
+                            f.delete()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun deletePickedTorrentIfTemp(source: String) {
+        if (source.isBlank() || source.lowercase().startsWith("magnet:")) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                val f = File(source).canonicalFile
+                val cacheRoot = ctx.cacheDir.canonicalFile
+                if (f.parentFile == cacheRoot && f.name.startsWith("picked_") && f.name.endsWith(".torrent")) {
+                    f.delete()
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         torrentPollJob?.cancel()
         networkCallback?.let { cb ->
@@ -917,6 +1215,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cm?.unregisterNetworkCallback(cb)
             }
         }
+        if (torrentReady && RustBridge.isLoaded) {
+            Thread {
+                runCatching { RustBridge.nativeTorrentShutdown() }
+            }.start()
+        }
+        TorrentForegroundService.stop(getApplication())
         super.onCleared()
     }
 

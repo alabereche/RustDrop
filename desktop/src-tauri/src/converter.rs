@@ -1,8 +1,5 @@
-use image::ImageFormat;
 use rustdrop_core::audio_convert;
 use serde::{Deserialize, Serialize};
-use std::fs::File;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -82,6 +79,7 @@ pub fn inspect_file_for_convert(path_str: &str, ffmpeg_available: bool) -> Resul
             ("png", "PNG", false, "بدون فقد جودة + شفافية"),
             ("webp", "WEBP", false, "صيغة ويب حديثة وخفيفة"),
             ("pdf", "PDF", false, "مستند PDF جاهز للطباعة"),
+            ("compress", "ضغط", false, "تصغير ذكي للواتساب والإرسال"),
             ("bmp", "BMP", false, "صورة نقطية غير مضغوطة"),
             ("tiff", "TIFF", false, "أرشفة عالية الدقة"),
             ("gif", "GIF", false, "صورة متوافقة مع كل المنصات"),
@@ -99,11 +97,10 @@ pub fn inspect_file_for_convert(path_str: &str, ffmpeg_available: bool) -> Resul
         "video" => vec![
             ("mp3", "MP3", false, "استخراج الصوت بجودة عالية"),
             ("wav", "WAV", false, "استخراج صوت نقي بدون ضغط"),
-            ("ogg", "OGG", ext != "webm", "صوت OGG (أو FFmpeg)"),
+            ("compress", "ضغط", true, "تقليص الحجم (H.264 CRF 28)"),
             ("mp4", "MP4", true, "متوافق مع جميع الأجهزة"),
             ("mkv", "MKV", true, "حاوية احترافية متعددة المسارات"),
             ("webm", "WEBM", true, "صيغة ويب حديثة"),
-            ("mov", "MOV", true, "متوافق مع أجهزة Apple"),
             ("gif", "GIF", true, "صورة متحركة من الفيديو"),
         ],
         "document" => vec![
@@ -128,7 +125,7 @@ pub fn inspect_file_for_convert(path_str: &str, ffmpeg_available: bool) -> Resul
             needs_ffmpeg: needs_ff && !ffmpeg_available,
             desc: desc.to_string(),
         });
-        if formats.len() >= 7 {
+        if formats.len() >= 8 {
             break;
         }
     }
@@ -164,122 +161,6 @@ fn unique_sibling_path(src: &Path, new_ext: &str) -> PathBuf {
     parent.join(format!("{stem}_converted.{new_ext}"))
 }
 
-/// Write a single-page valid PDF embedding a JPEG image (pure Rust, zero external deps).
-fn write_jpeg_as_pdf(jpeg_bytes: &[u8], width: u32, height: u32, out_path: &Path) -> Result<(), String> {
-    let w_pt = width.max(1) as f64 * 0.75;
-    let h_pt = height.max(1) as f64 * 0.75;
-    let content = format!("q\n{w_pt:.2} 0 0 {h_pt:.2} 0 0 cm\n/Im0 Do\nQ\n");
-
-    let mut pdf: Vec<u8> = Vec::with_capacity(jpeg_bytes.len() + 1024);
-    pdf.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
-
-    let mut offsets: Vec<usize> = vec![0];
-
-    let push_obj = |buf: &mut Vec<u8>, offsets: &mut Vec<usize>, id: usize, body: &[u8]| {
-        offsets.push(buf.len());
-        buf.extend_from_slice(format!("{id} 0 obj\n").as_bytes());
-        buf.extend_from_slice(body);
-        buf.extend_from_slice(b"\nendobj\n");
-    };
-
-    push_obj(&mut pdf, &mut offsets, 1, b"<< /Type /Catalog /Pages 2 0 R >>");
-    push_obj(&mut pdf, &mut offsets, 2, b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
-    let page = format!(
-        "<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im0 4 0 R >> >> /MediaBox [0 0 {w_pt:.2} {h_pt:.2}] /Contents 5 0 R >>"
-    );
-    push_obj(&mut pdf, &mut offsets, 3, page.as_bytes());
-
-    offsets.push(pdf.len());
-    let img_head = format!(
-        "4 0 obj\n<< /Type /XObject /Subtype /Image /Width {width} /Height {height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream\n",
-        jpeg_bytes.len()
-    );
-    pdf.extend_from_slice(img_head.as_bytes());
-    pdf.extend_from_slice(jpeg_bytes);
-    pdf.extend_from_slice(b"\nendstream\nendobj\n");
-
-    let c_obj = format!(
-        "<< /Length {} >>\nstream\n{}endstream",
-        content.len(),
-        content
-    );
-    push_obj(&mut pdf, &mut offsets, 5, c_obj.as_bytes());
-
-    let xref_pos = pdf.len();
-    pdf.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len()).as_bytes());
-    for off in &offsets[1..] {
-        pdf.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
-    }
-    pdf.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n",
-            offsets.len()
-        )
-        .as_bytes(),
-    );
-
-    let mut f = File::create(out_path).map_err(|e| format!("تعذّر إنشاء ملف PDF: {e}"))?;
-    f.write_all(&pdf).map_err(|e| format!("تعذّر كتابة ملف PDF: {e}"))?;
-    Ok(())
-}
-
-fn convert_image_pure_rust(src: &Path, dst: &Path, target_ext: &str) -> Result<(), String> {
-    let img = image::open(src).map_err(|e| format!("تعذّر قراءة الصورة: {e}"))?;
-
-    match target_ext {
-        "jpg" | "jpeg" => {
-            let rgb = img.to_rgb8();
-            let mut out = File::create(dst).map_err(|e| e.to_string())?;
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 92);
-            enc.encode_image(&image::DynamicImage::ImageRgb8(rgb))
-                .map_err(|e| format!("فشل الترميز إلى JPG: {e}"))?;
-        }
-        "png" => {
-            img.save_with_format(dst, ImageFormat::Png)
-                .map_err(|e| format!("فشل الترميز إلى PNG: {e}"))?;
-        }
-        "webp" => {
-            img.save_with_format(dst, ImageFormat::WebP)
-                .map_err(|e| format!("فشل الترميز إلى WebP: {e}"))?;
-        }
-        "bmp" => {
-            img.to_rgb8()
-                .save_with_format(dst, ImageFormat::Bmp)
-                .map_err(|e| format!("فشل الترميز إلى BMP: {e}"))?;
-        }
-        "tiff" | "tif" => {
-            img.save_with_format(dst, ImageFormat::Tiff)
-                .map_err(|e| format!("فشل الترميز إلى TIFF: {e}"))?;
-        }
-        "gif" => {
-            img.save_with_format(dst, ImageFormat::Gif)
-                .map_err(|e| format!("فشل الترميز إلى GIF: {e}"))?;
-        }
-        "ico" => {
-            let resized = img.thumbnail(256, 256);
-            let mut canvas = image::RgbaImage::new(256, 256);
-            let x_off = (256 - resized.width()) / 2;
-            let y_off = (256 - resized.height()) / 2;
-            image::imageops::overlay(&mut canvas, &resized.to_rgba8(), x_off as i64, y_off as i64);
-            image::DynamicImage::ImageRgba8(canvas)
-                .save_with_format(dst, ImageFormat::Ico)
-                .map_err(|e| format!("فشل إنشاء أيقونة ICO: {e}"))?;
-        }
-        "pdf" => {
-            let rgb = img.to_rgb8();
-            let (w, h) = (rgb.width(), rgb.height());
-            let mut jpeg_buf: Vec<u8> = Vec::new();
-            let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg_buf, 92);
-            enc.encode_image(&image::DynamicImage::ImageRgb8(rgb))
-                .map_err(|e| format!("فشل تجهيز الصورة لملف PDF: {e}"))?;
-            write_jpeg_as_pdf(&jpeg_buf, w, h, dst)?;
-        }
-        _ => return Err(format!("صيغة الصورة غير مدعومة: {target_ext}")),
-    }
-
-    Ok(())
-}
-
 fn convert_document(src: &Path, dst: &Path, target_ext: &str) -> Result<(), String> {
     let text = std::fs::read_to_string(src).map_err(|e| format!("تعذّر قراءة الملف النصي: {e}"))?;
     let title = src
@@ -289,12 +170,16 @@ fn convert_document(src: &Path, dst: &Path, target_ext: &str) -> Result<(), Stri
 
     let out = match target_ext {
         "html" => {
-            let escaped = text
-                .replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;");
+            let esc = |s: &str| {
+                s.replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+            };
+            let escaped = esc(&text);
+            let esc_title = esc(&title);
             format!(
-                "<!doctype html><html lang=\"ar\" dir=\"auto\"><head><meta charset=\"utf-8\"><title>{title}</title><style>body{{font-family:system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 20px;line-height:1.7;background:#0e1018;color:#f4f6fb}}pre{{white-space:pre-wrap;background:#171a26;padding:20px;border-radius:14px;border:1px solid rgba(255,255,255,.1)}}</style></head><body><pre>{escaped}</pre></body></html>"
+                "<!doctype html><html lang=\"ar\" dir=\"auto\"><head><meta charset=\"utf-8\"><title>{esc_title}</title><style>body{{font-family:system-ui,sans-serif;max-width:860px;margin:40px auto;padding:0 20px;line-height:1.7;background:#0e1018;color:#f4f6fb}}pre{{white-space:pre-wrap;background:#171a26;padding:20px;border-radius:14px;border:1px solid rgba(255,255,255,.1)}}</style></head><body><pre>{escaped}</pre></body></html>"
             )
         }
         "json" => serde_json::json!({ "title": title, "content": text }).to_string(),
@@ -325,6 +210,14 @@ fn run_ffmpeg_convert(ffmpeg: &str, src: &Path, dst: &Path, target_ext: &str) ->
         }
         "flac" => {
             cmd.args(["-vn", "-c:a", "flac"]);
+        }
+        "compress" => {
+            cmd.args([
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+                "-vf", "scale='min(1280,iw)':-2",
+                "-c:a", "aac", "-b:a", "128k",
+                "-movflags", "+faststart",
+            ]);
         }
         "mp4" => {
             cmd.args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart"]);
@@ -368,18 +261,41 @@ pub fn convert_file_smart(
     if target_ext.is_empty() {
         return Err("صيغة غير صالحة".to_string());
     }
-    let dst = unique_sibling_path(src, &target_ext);
-    let dst_str = dst.to_string_lossy().to_string();
     let cat = file_category(&src_ext);
 
-    match cat {
+    // Pure-Rust Smart Compress for images
+    if cat == "image" && (target_ext == "compress" || target_ext.starts_with("compress:")) {
+        let preset = target_ext.strip_prefix("compress:").unwrap_or("compact");
+        return rustdrop_core::media_tools::compress_image_smart(input_path, preset, None)
+            .map(|r| r.output_path)
+            .map_err(|e| {
+                rustdrop_core::diag::log_error("compress", &e);
+                e
+            });
+    }
+
+    let out_ext = if cat == "video" && target_ext == "compress" {
+        "mp4"
+    } else {
+        target_ext.as_str()
+    };
+    let dst = if target_ext == "compress" {
+        rustdrop_core::media_tools::unique_sibling_path(src, "_compressed", out_ext)
+    } else {
+        unique_sibling_path(src, out_ext)
+    };
+    let dst_str = dst.to_string_lossy().to_string();
+
+    let res: Result<(), String> = match cat {
         "image" => {
-            if let Err(e) = convert_image_pure_rust(src, &dst, &target_ext) {
+            if let Err(e) = rustdrop_core::media_tools::convert_image_file(src, &dst, &target_ext) {
                 if let Some(ff) = ffmpeg_path {
-                    run_ffmpeg_convert(ff, src, &dst, &target_ext)?;
+                    run_ffmpeg_convert(ff, src, &dst, &target_ext)
                 } else {
-                    return Err(e);
+                    Err(e)
                 }
+            } else {
+                Ok(())
             }
         }
         "audio" | "video" => {
@@ -389,53 +305,119 @@ pub fn convert_file_smart(
                 .unwrap_or_default();
             match target_ext.as_str() {
                 "mp3" => {
-                    let res = audio_convert::convert_to_mp3(input_path, &dst_str, 320, &title, "RustDrop", None);
-                    if let Err(e) = res {
+                    let r = audio_convert::convert_to_mp3(input_path, &dst_str, 320, &title, "RustDrop", None);
+                    if let Err(e) = r {
                         if let Some(ff) = ffmpeg_path {
-                            run_ffmpeg_convert(ff, src, &dst, "mp3")?;
+                            run_ffmpeg_convert(ff, src, &dst, "mp3")
                         } else {
-                            return Err(format!("{e} (لتغطية كل الصيغ ثبّت FFmpeg)"));
+                            Err(format!("{e} (لتغطية كل الصيغ ثبّت FFmpeg)"))
                         }
+                    } else {
+                        Ok(())
                     }
                 }
                 "wav" => {
-                    let res = audio_convert::convert_to_wav(input_path, &dst_str);
-                    if let Err(e) = res {
+                    let r = audio_convert::convert_to_wav(input_path, &dst_str);
+                    if let Err(e) = r {
                         if let Some(ff) = ffmpeg_path {
-                            run_ffmpeg_convert(ff, src, &dst, "wav")?;
+                            run_ffmpeg_convert(ff, src, &dst, "wav")
                         } else {
-                            return Err(format!("{e}"));
+                            Err(format!("{e}"))
                         }
+                    } else {
+                        Ok(())
                     }
                 }
                 "ogg" if src_ext == "webm" || src_ext == "opus" => {
-                    let res = audio_convert::remux_webm_opus_to_ogg(input_path, &dst_str, &title, "RustDrop");
-                    if let Err(e) = res {
+                    let r = audio_convert::remux_webm_opus_to_ogg(input_path, &dst_str, &title, "RustDrop");
+                    if let Err(e) = r {
                         if let Some(ff) = ffmpeg_path {
-                            run_ffmpeg_convert(ff, src, &dst, "ogg")?;
+                            run_ffmpeg_convert(ff, src, &dst, "ogg")
                         } else {
-                            return Err(format!("{e}"));
+                            Err(format!("{e}"))
                         }
+                    } else {
+                        Ok(())
                     }
                 }
                 _ => {
                     let ff = ffmpeg_path.ok_or_else(|| {
-                        format!(
-                            "التحويل إلى {} يتطلب FFmpeg (ثبّته بأمر: winget install Gyan.FFmpeg)",
-                            target_ext.to_uppercase()
-                        )
-                    })?;
-                    run_ffmpeg_convert(ff, src, &dst, &target_ext)?;
+                        if target_ext == "compress" {
+                            "ضغط الفيديو يتطلب تثبيت FFmpeg من داخل RustDrop.".to_string()
+                        } else {
+                            format!(
+                                "التحويل إلى {} يتطلب FFmpeg (ثبّته من زر FFmpeg في الشريط الجانبي)",
+                                target_ext.to_uppercase()
+                            )
+                        }
+                    });
+                    match ff {
+                        Ok(bin) => run_ffmpeg_convert(bin, src, &dst, &target_ext),
+                        Err(e) => Err(e),
+                    }
                 }
             }
         }
-        "document" => {
-            convert_document(src, &dst, &target_ext)?;
-        }
-        _ => {
-            return Err("هذا النوع من الملفات غير مدعوم للتحويل حالياً".to_string());
-        }
+        "document" => convert_document(src, &dst, &target_ext),
+        _ => Err("هذا النوع من الملفات غير مدعوم للتحويل حالياً".to_string()),
+    };
+
+    if let Err(e) = res {
+        rustdrop_core::diag::log_error("convert", &e);
+        return Err(e);
     }
 
     Ok(dst_str)
+}
+
+pub fn batch_convert_files(
+    paths: &[String],
+    target_format: &str,
+    ffmpeg_path: Option<&str>,
+) -> rustdrop_core::media_tools::BatchConvertSummary {
+    let mut items = Vec::with_capacity(paths.len());
+    let mut succeeded = 0usize;
+    let mut failed = 0usize;
+    let mut total_orig = 0u64;
+    let mut total_out = 0u64;
+
+    for p in paths {
+        let orig = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
+        total_orig = total_orig.saturating_add(orig);
+        match convert_file_smart(p, target_format, ffmpeg_path) {
+            Ok(out_path) => {
+                let sz = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+                succeeded += 1;
+                total_out = total_out.saturating_add(sz);
+                items.push(rustdrop_core::media_tools::BatchItemResult {
+                    input_path: p.clone(),
+                    output_path: Some(out_path),
+                    ok: true,
+                    error: None,
+                    original_bytes: orig,
+                    output_bytes: sz,
+                });
+            }
+            Err(err) => {
+                failed += 1;
+                items.push(rustdrop_core::media_tools::BatchItemResult {
+                    input_path: p.clone(),
+                    output_path: None,
+                    ok: false,
+                    error: Some(err),
+                    original_bytes: orig,
+                    output_bytes: 0,
+                });
+            }
+        }
+    }
+
+    rustdrop_core::media_tools::BatchConvertSummary {
+        total: paths.len(),
+        succeeded,
+        failed,
+        total_original_bytes: total_orig,
+        total_output_bytes: total_out,
+        items,
+    }
 }

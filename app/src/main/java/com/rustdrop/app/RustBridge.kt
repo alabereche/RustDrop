@@ -60,4 +60,13 @@ object RustBridge {
     external fun nativeTorrentUpdateFiles(id: Int, filesJson: String): String
     external fun nativeTorrentDelete(id: Int, deleteFiles: Boolean): String
     external fun nativeTorrentUpdateSettings(settingsJson: String): String
+    external fun nativeTorrentPauseAll(): String
+    external fun nativeTorrentResumeWifi(): String
+    external fun nativeTorrentShutdown(): String
+    external fun nativeGetDiagLogs(): String
+    external fun nativeClearDiagLogs(): String
+    external fun nativeCheckUpdate(currentVersion: String, platform: String): String
+    external fun nativeGetCompressPresets(): String
+    external fun nativeCompressImage(inputPath: String, presetId: String, outputDir: String): String
+    external fun nativeBatchProcessImages(inputsJson: String, targetFormat: String, outputDir: String): String
 }

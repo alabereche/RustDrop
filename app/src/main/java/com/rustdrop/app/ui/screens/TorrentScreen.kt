@@ -1,6 +1,7 @@
 package com.rustdrop.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,6 +47,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,12 +56,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rustdrop.app.data.Formatters
@@ -83,8 +91,10 @@ fun TorrentScreen(
     onPickTorrentFile: () -> Unit,
     onInspectClick: () -> Unit,
     onPause: (Int) -> Unit,
+    onPauseAll: () -> Unit,
     onResume: (Int, Boolean) -> Unit,
     onEditFiles: (TorrentItemSnapshot) -> Unit,
+    onOpenFile: (TorrentItemSnapshot) -> Unit,
     onOpenFolder: (TorrentItemSnapshot) -> Unit,
     onDelete: (Int, Boolean) -> Unit,
     onSaveSettings: (TorrentSettings) -> Unit
@@ -106,6 +116,11 @@ fun TorrentScreen(
     var stopSeeding by remember(torrentSettings.stopSeedingOnComplete) {
         mutableStateOf(torrentSettings.stopSeedingOnComplete)
     }
+    var boostTrackers by remember(torrentSettings.boostTrackers) {
+        mutableStateOf(torrentSettings.boostTrackers)
+    }
+
+    val activeCount = torrents.count { it.state == "downloading" || it.state == "initializing" }
 
     LazyColumn(
         modifier = Modifier
@@ -139,19 +154,38 @@ fun TorrentScreen(
                         style = MaterialTheme.typography.bodySmall.copy(color = palette.textMuted)
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .glassCard(cornerRadius = 15.dp, elevation = 10.dp, highlighted = showSettings)
-                        .springClickable { showSettings = !showSettings },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = "إعدادات التورنت",
-                        tint = if (showSettings) palette.accentStart else palette.textPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (activeCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .height(44.dp)
+                                .glassCard(cornerRadius = 15.dp, elevation = 10.dp)
+                                .springClickable(onClick = onPauseAll)
+                                .padding(horizontal = 12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "إيقاف الكل",
+                                color = palette.accentStart,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .glassCard(cornerRadius = 15.dp, elevation = 10.dp, highlighted = showSettings)
+                            .springClickable { showSettings = !showSettings },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "إعدادات التورنت",
+                            tint = if (showSettings) palette.accentStart else palette.textPrimary,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
         }
@@ -167,7 +201,7 @@ fun TorrentScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "إعدادات الرفع الذكي والتحكم",
+                        text = "إعدادات الرفع الذكي والتحكم (تُطبّق فوراً)",
                         style = MaterialTheme.typography.titleSmall.copy(
                             color = palette.textPrimary,
                             fontWeight = FontWeight.Bold
@@ -223,15 +257,43 @@ fun TorrentScreen(
                             )
                         )
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "تسريع روابط Magnet بالـ Trackers الذكية",
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            )
+                            Text(
+                                text = "يُضيف Trackers عامة موثوقة لتسريع البدء",
+                                style = MaterialTheme.typography.labelSmall.copy(color = palette.textMuted)
+                            )
+                        }
+                        Switch(
+                            checked = boostTrackers,
+                            onCheckedChange = { boostTrackers = it },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = palette.accentStart
+                            )
+                        )
+                    }
                     GradientActionButton(
-                        text = "حفظ إعدادات التورنت",
+                        text = "حفظ وتطبيق فوراً",
                         onClick = {
                             onSaveSettings(
                                 torrentSettings.copy(
                                     uploadLimitKbps = (upLimitText.toIntOrNull() ?: 20).coerceIn(0, 100000),
                                     downloadLimitKbps = (downLimitText.toIntOrNull() ?: 0).coerceIn(0, 500000),
                                     maxActiveTorrents = (maxActiveText.toIntOrNull() ?: 2).coerceIn(1, 10),
-                                    stopSeedingOnComplete = stopSeeding
+                                    stopSeedingOnComplete = stopSeeding,
+                                    boostTrackers = boostTrackers
                                 )
                             )
                             showSettings = false
@@ -266,9 +328,7 @@ fun TorrentScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
-                        ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                                 if (magnetInput.isEmpty()) {
                                     Text(
@@ -283,10 +343,7 @@ fun TorrentScreen(
                                     value = magnetInput,
                                     onValueChange = onMagnetChange,
                                     singleLine = true,
-                                    textStyle = TextStyle(
-                                        color = palette.textPrimary,
-                                        fontSize = 13.sp
-                                    ),
+                                    textStyle = TextStyle(color = palette.textPrimary, fontSize = 13.sp),
                                     cursorBrush = SolidColor(palette.accentStart),
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -343,7 +400,6 @@ fun TorrentScreen(
             }
         }
 
-        // Empty state or live Torrent cards
         if (torrents.isEmpty()) {
             item {
                 Column(
@@ -368,7 +424,7 @@ fun TorrentScreen(
                         )
                     )
                     Text(
-                        text = "الصق رابط magnet أو اختر ملف .torrent لاختيار الملفات التي تريد تحميلها فقط.",
+                        text = "الصق رابط magnet أو اختر ملف \u200E.torrent لاختيار الملفات التي تريد تحميلها فقط.",
                         style = MaterialTheme.typography.bodySmall.copy(color = palette.textMuted)
                     )
                 }
@@ -388,6 +444,7 @@ fun TorrentScreen(
                         }
                     },
                     onEditFiles = { onEditFiles(item) },
+                    onOpenFile = { onOpenFile(item) },
                     onOpenFolder = { onOpenFolder(item) },
                     onDeleteClick = {
                         deleteFilesToo = false
@@ -462,6 +519,7 @@ private fun TorrentTaskCard(
     onResume: () -> Unit,
     onToggleForce: () -> Unit,
     onEditFiles: () -> Unit,
+    onOpenFile: () -> Unit,
     onOpenFolder: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
@@ -536,6 +594,16 @@ private fun TorrentTaskCard(
             )
         }
 
+        if (item.speedHistory.size >= 2 && item.speedHistory.any { it > 0L }) {
+            SpeedSparkline(
+                samples = item.speedHistory,
+                lineColor = palette.accentStart,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+            )
+        }
+
         val statsLine = buildList {
             if (item.totalBytes > 0) {
                 add("${Formatters.formatBytes(item.downloadedBytes)} / ${Formatters.formatBytes(item.totalBytes)}")
@@ -567,11 +635,20 @@ private fun TorrentTaskCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            SmallIconAction(
-                icon = if (isActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (isActive) "إيقاف مؤقت" else "استئناف",
-                onClick = if (isActive) onPause else onResume
-            )
+            if (item.finished && !item.primaryFilePath.isNullOrBlank()) {
+                SmallIconAction(
+                    icon = Icons.Rounded.PlayArrow,
+                    contentDescription = "فتح الملف المكتمل",
+                    highlighted = true,
+                    onClick = onOpenFile
+                )
+            } else {
+                SmallIconAction(
+                    icon = if (isActive) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (isActive) "إيقاف مؤقت" else "استئناف",
+                    onClick = if (isActive) onPause else onResume
+                )
+            }
             SmallIconAction(
                 icon = Icons.Rounded.Bolt,
                 contentDescription = "بدء إجباري",
@@ -598,6 +675,40 @@ private fun TorrentTaskCard(
                 onClick = onDeleteClick
             )
         }
+    }
+}
+
+@Composable
+private fun SpeedSparkline(
+    samples: List<Long>,
+    lineColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val maxVal = samples.maxOrNull()?.coerceAtLeast(1L) ?: return@Canvas
+        val step = size.width / (samples.size - 1).coerceAtLeast(1)
+        val strokePath = Path()
+        val fillPath = Path()
+        samples.forEachIndexed { idx, value ->
+            val x = idx * step
+            val y = size.height - 2f - (value.toFloat() / maxVal.toFloat()) * (size.height - 4f)
+            if (idx == 0) {
+                strokePath.moveTo(x, y)
+                fillPath.moveTo(x, size.height)
+                fillPath.lineTo(x, y)
+            } else {
+                strokePath.lineTo(x, y)
+                fillPath.lineTo(x, y)
+            }
+        }
+        fillPath.lineTo(size.width, size.height)
+        fillPath.close()
+        drawPath(fillPath, color = lineColor.copy(alpha = 0.16f))
+        drawPath(
+            strokePath,
+            color = lineColor,
+            style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
     }
 }
 

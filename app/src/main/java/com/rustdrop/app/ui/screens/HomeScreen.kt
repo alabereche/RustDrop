@@ -71,6 +71,7 @@ fun HomeScreen(
     onDismissClipboard: () -> Unit,
     onAnalyzeClick: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenConverter: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -107,7 +108,7 @@ fun HomeScreen(
                         )
                     )
                     Text(
-                        text = "رست دروب • v1.2",
+                        text = "رست دروب • v1.5",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = palette.textMuted,
                             fontSize = 11.sp
@@ -348,7 +349,53 @@ fun HomeScreen(
             FormatGlassPill(icon = Icons.Rounded.Public, label = "5 منصات")
         }
 
-        Spacer(Modifier.height(32.dp))
+        Spacer(Modifier.height(14.dp))
+
+        // Quick-access Liquid Glass card for pure-Rust Image Convert & Smart Compress (Batch)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassCard(cornerRadius = 22.dp, elevation = 12.dp)
+                .springClickable(pressedScale = 0.97f, onClick = onOpenConverter)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .glassCard(cornerRadius = 14.dp, elevation = 5.dp, highlighted = true),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = palette.accentStart,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "محوّل وضغط الصور (دفعة)",
+                    color = palette.textPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "ضغط واتساب الذكي • JPG / PNG / WEBP / PDF",
+                    color = palette.textMuted,
+                    fontSize = 11.sp
+                )
+            }
+            Text(
+                text = "فتح",
+                color = palette.accentStart,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(26.dp))
 
         Text(
             text = "آخر التحميلات",

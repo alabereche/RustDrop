@@ -643,7 +643,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.4.1".to_string(),
+        app_version: "1.5.0".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -989,16 +989,19 @@ fn open_file(path: String) -> Result<(), String> {
     if !p.exists() {
         return Err("الملف غير موجود على القرص".to_string());
     }
+    let canonical = std::fs::canonicalize(p).map_err(|e| e.to_string())?;
+    let clean = canonical.to_string_lossy().to_string();
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = Command::new("cmd");
-        cmd.args(["/C", "start", "", &path]);
+        let display_path = clean.strip_prefix(r"\\?\").unwrap_or(&clean);
+        let mut cmd = Command::new("rundll32");
+        cmd.args(["shell32.dll,ShellExec_RunDLL", display_path]);
         cmd.creation_flags(CREATE_NO_WINDOW);
         cmd.spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Command::new("xdg-open").arg(&path).spawn().map_err(|e| e.to_string())?;
+        Command::new("xdg-open").arg(&clean).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -1041,19 +1044,27 @@ fn open_folder(path: String) -> Result<(), String> {
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    let trimmed = url.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
         return Err("رابط غير مدعوم".to_string());
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '`'))
+    {
+        return Err("رابط يحتوي على أحرف غير صالحة".to_string());
     }
     #[cfg(target_os = "windows")]
     {
-        let mut cmd = Command::new("cmd");
-        cmd.args(["/C", "start", "", &url]);
+        let mut cmd = Command::new("rundll32");
+        cmd.args(["url.dll,FileProtocolHandler", trimmed]);
         cmd.creation_flags(CREATE_NO_WINDOW);
         cmd.spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(not(target_os = "windows"))]
     {
-        Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+        Command::new("xdg-open").arg(trimmed).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -1507,6 +1518,9 @@ pub fn run() {
             open_external_url,
             inspect_file,
             convert_file,
+            batch_convert_files,
+            get_compress_presets,
+            compress_image,
             get_wheel_target,
             close_wheel_window,
             get_context_menu_status,
@@ -1521,12 +1535,141 @@ pub fn run() {
             torrent_add,
             torrent_list,
             torrent_pause,
+            torrent_pause_all,
             torrent_resume,
             torrent_update_files,
             torrent_delete,
             torrent_get_settings,
-            torrent_save_settings
+            torrent_save_settings,
+            get_diag_logs,
+            clear_diag_logs,
+            check_app_update,
+            get_drop_bubble_status,
+            set_drop_bubble_enabled,
+            open_main_from_bubble,
+            drop_bubble_dispatch
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running RustDrop desktop");
+        .build(tauri::generate_context!())
+        .expect("error while building RustDrop desktop")
+        .run(|_app_handle, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                let _ = rustdrop_core::torrent_shutdown_json();
+            }
+        });
+}
+
+#[tauri::command]
+async fn batch_convert_files(paths: Vec<String>, target_format: String) -> Result<Value, String> {
+    let ff = resolve_ffmpeg_path();
+    let summary = tokio::task::spawn_blocking(move || {
+        converter::batch_convert_files(&paths, &target_format, ff.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    serde_json::to_value(summary).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_compress_presets() -> Result<Value, String> {
+    unwrap_core_api_json(&rustdrop_core::get_compress_presets_json())
+}
+
+#[tauri::command]
+async fn compress_image(path: String, preset_id: String) -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(move || {
+        rustdrop_core::compress_image_json(&path, &preset_id, "")
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_pause_all() -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(rustdrop_core::torrent_pause_all_json)
+        .await
+        .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+fn get_diag_logs() -> Result<Value, String> {
+    unwrap_core_api_json(&rustdrop_core::diag_get_logs_json())
+}
+
+#[tauri::command]
+fn clear_diag_logs() -> Result<Value, String> {
+    unwrap_core_api_json(&rustdrop_core::diag_clear_logs_json())
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(|| {
+        rustdrop_core::check_update_json("1.5.0", "windows")
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+fn get_drop_bubble_status(app: AppHandle) -> bool {
+    app.get_webview_window("drop-bubble").is_some()
+}
+
+#[tauri::command]
+fn set_drop_bubble_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    if enabled {
+        if let Some(w) = app.get_webview_window("drop-bubble") {
+            let _ = w.show();
+            return Ok(true);
+        }
+        let mut builder = tauri::WebviewWindowBuilder::new(
+            &app,
+            "drop-bubble",
+            tauri::WebviewUrl::App("drop.html".into()),
+        )
+        .title("RustDrop Drop Bubble")
+        .inner_size(84.0, 84.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .visible(true);
+
+        if let Ok(Some(mon)) = app.primary_monitor() {
+            let scale = mon.scale_factor();
+            let sw = mon.size().width as f64 / scale;
+            let sh = mon.size().height as f64 / scale;
+            builder = builder.position((sw - 112.0).max(20.0), (sh - 160.0).max(20.0));
+        }
+        builder.build().map_err(|e| format!("تعذّر فتح كرة السحب: {e}"))?;
+        Ok(true)
+    } else {
+        if let Some(w) = app.get_webview_window("drop-bubble") {
+            let _ = w.close();
+        }
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn open_main_from_bubble(app: AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+#[tauri::command]
+fn drop_bubble_dispatch(app: AppHandle, payload: String, is_file: bool) {
+    use tauri::Emitter;
+    open_main_from_bubble(app.clone());
+    let _ = app.emit(
+        "rustdrop://bubble-drop",
+        serde_json::json!({ "payload": payload, "is_file": is_file }),
+    );
 }

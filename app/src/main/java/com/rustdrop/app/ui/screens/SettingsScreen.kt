@@ -27,9 +27,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material.icons.rounded.ChevronLeft
@@ -40,6 +42,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,12 +54,17 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rustdrop.app.data.AppSettings
+import com.rustdrop.app.data.DiagEntry
 import com.rustdrop.app.data.ThemeMode
+import com.rustdrop.app.data.UpdateCheckResult
 import com.rustdrop.app.ui.components.RustDropLogoMark
 import com.rustdrop.app.ui.components.glassCard
+import com.rustdrop.app.ui.components.neumorphicWell
 import com.rustdrop.app.ui.components.springClickable
 import com.rustdrop.app.ui.theme.LocalRustDropPalette
 
@@ -66,7 +74,15 @@ fun SettingsScreen(
     engineVersion: String,
     configStatus: String,
     isRefreshingConfig: Boolean,
+    diagLogs: List<DiagEntry>,
+    updateResult: UpdateCheckResult?,
+    isCheckingUpdate: Boolean,
     onRefreshConfig: () -> Unit,
+    onCheckUpdate: () -> Unit,
+    onOpenUpdateUrl: (String) -> Unit,
+    onRefreshDiagLogs: () -> Unit,
+    onCopyLastDiagError: () -> Unit,
+    onClearDiagLogs: () -> Unit,
     onQualityChange: (String) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
     onAutoPasteChange: (Boolean) -> Unit,
@@ -81,6 +97,10 @@ fun SettingsScreen(
     var showConcurrencyDialog by remember { mutableStateOf(false) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showAdvancedDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        onRefreshDiagLogs()
+    }
 
     Column(
         modifier = modifier
@@ -222,6 +242,213 @@ fun SettingsScreen(
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Group 3: التحديثات
+        SectionLabel("التحديثات")
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassCard(cornerRadius = 24.dp, elevation = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.pillActive)
+                        .border(0.6.dp, palette.rimSoft, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.SystemUpdate,
+                        contentDescription = null,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "التحقق من التحديثات",
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = when {
+                            updateResult == null -> "يتحقق بأمان عبر HTTPS من GitHub"
+                            updateResult.updateAvailable -> "يتوفر تحديث جديد: v${updateResult.latestVersion}"
+                            else -> "أنت على أحدث إصدار (v${updateResult.currentVersion})"
+                        },
+                        color = if (updateResult?.updateAvailable == true) palette.success else palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            if (updateResult?.notesAr?.isNotBlank() == true) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neumorphicWell(cornerRadius = 12.dp)
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = updateResult.notesAr,
+                        color = palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassCard(cornerRadius = 14.dp, elevation = 5.dp, highlighted = true)
+                        .springClickable(enabled = !isCheckingUpdate, onClick = onCheckUpdate)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isCheckingUpdate) "جاري الفحص..." else "فحص التحديثات",
+                        color = palette.accentStart,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                if (updateResult?.updateAvailable == true && updateResult.downloadUrl.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(palette.accentStart)
+                            .springClickable { onOpenUpdateUrl(updateResult.downloadUrl) }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "تحميل التحديث",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        // Group 4: سجل الأخطاء التشخيصي (منقّى من الأسرار تلقائياً)
+        SectionLabel("التشخيص والدعم")
+        Spacer(Modifier.height(10.dp))
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .glassCard(cornerRadius = 24.dp, elevation = 14.dp)
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.pillActive)
+                        .border(0.6.dp, palette.rimSoft, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.BugReport,
+                        contentDescription = null,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "سجل الأخطاء التشخيصي",
+                        color = palette.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = if (diagLogs.isEmpty()) "لا توجد أخطاء مسجّلة" else "${diagLogs.size} حدث مسجّل (تمت إزالة المفاتيح والكوكيز)",
+                        color = palette.textMuted,
+                        fontSize = 11.sp
+                    )
+                }
+            }
+
+            if (diagLogs.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neumorphicWell(cornerRadius = 12.dp)
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    diagLogs.take(5).forEach { entry ->
+                        Text(
+                            text = "[${entry.module}] ${entry.message}",
+                            color = palette.textPrimary,
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr)
+                        )
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassCard(cornerRadius = 12.dp, elevation = 4.dp)
+                        .springClickable(onClick = onRefreshDiagLogs)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("تحديث", color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassCard(cornerRadius = 12.dp, elevation = 4.dp, highlighted = diagLogs.isNotEmpty())
+                        .springClickable(enabled = diagLogs.isNotEmpty(), onClick = onCopyLastDiagError)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "نسخ آخر خطأ",
+                        color = if (diagLogs.isNotEmpty()) palette.accentStart else palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .glassCard(cornerRadius = 12.dp, elevation = 4.dp)
+                        .springClickable(enabled = diagLogs.isNotEmpty(), onClick = onClearDiagLogs)
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "مسح",
+                        color = if (diagLogs.isNotEmpty()) palette.textPrimary else palette.textMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         }
     }

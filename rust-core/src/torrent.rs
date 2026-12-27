@@ -15,6 +15,21 @@ use std::time::Duration;
 
 const MAX_TORRENT_FILE_BYTES: u64 = 16 * 1024 * 1024; // 16 MB safety cap
 const MAX_MAGNET_LEN: usize = 16 * 1024; // 16 KB safety cap
+const MAX_SPEED_SAMPLES: usize = 24;
+
+const DEFAULT_PUBLIC_TRACKERS: &[&str] = &[
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.stealth.si:80/announce",
+    "udp://tracker.torrent.eu.org:451/announce",
+    "udp://tracker.openbittorrent.com:6969/announce",
+    "udp://exodus.desync.com:6969/announce",
+    "udp://open.demonii.com:1337/announce",
+    "https://tracker.tamersunion.org:443/announce",
+];
+
+fn default_true() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TorrentSettings {
@@ -26,6 +41,9 @@ pub struct TorrentSettings {
     pub stop_seeding_on_complete: bool,
     /// Maximum concurrent non-forced active torrents.
     pub max_active_torrents: usize,
+    /// Auto-append curated public trackers to magnet links to speed up peer discovery.
+    #[serde(default = "default_true")]
+    pub boost_trackers: bool,
     /// Default output directory for torrent files.
     pub output_dir: String,
     /// Persistence state directory (session.json / fastresume).
@@ -39,6 +57,7 @@ impl Default for TorrentSettings {
             download_limit_kbps: 0,
             stop_seeding_on_complete: true,
             max_active_torrents: 2,
+            boost_trackers: true,
             output_dir: String::new(),
             state_dir: String::new(),
         }
@@ -84,6 +103,10 @@ pub struct TorrentItemSnapshot {
     pub force_started: bool,
     pub finished: bool,
     pub output_folder: String,
+    #[serde(default)]
+    pub primary_file_path: Option<String>,
+    #[serde(default)]
+    pub speed_history: Vec<u64>,
     pub error: Option<String>,
     pub files: Vec<TorrentFileEntry>,
 }
@@ -110,7 +133,9 @@ struct TorrentEngineState {
     queued_paused: HashSet<usize>,
     selected_files: HashMap<usize, HashSet<usize>>,
     output_folders: HashMap<usize, String>,
+    speed_history: HashMap<usize, Vec<u64>>,
     monitor_started: bool,
+    shutting_down: bool,
 }
 
 static ENGINE: Lazy<Mutex<TorrentEngineState>> = Lazy::new(|| {
@@ -121,7 +146,9 @@ static ENGINE: Lazy<Mutex<TorrentEngineState>> = Lazy::new(|| {
         queued_paused: HashSet::new(),
         selected_files: HashMap::new(),
         output_folders: HashMap::new(),
+        speed_history: HashMap::new(),
         monitor_started: false,
+        shutting_down: false,
     })
 });
 
@@ -367,26 +394,74 @@ pub fn update_settings(mut new_cfg: TorrentSettings) -> TorrentSettings {
         new_cfg.state_dir = g.settings.state_dir.clone();
     }
     new_cfg.max_active_torrents = new_cfg.max_active_torrents.clamp(1, 20);
+    // Apply speed limits IMMEDIATELY to live active torrents via ArcSwapOption!
+    if let Some(ref session) = g.session {
+        let lim = make_limits(new_cfg.upload_limit_kbps, new_cfg.download_limit_kbps);
+        session.ratelimits.set_upload_bps(lim.upload_bps);
+        session.ratelimits.set_download_bps(lim.download_bps);
+    }
     g.settings = new_cfg.clone();
     save_persisted_settings(&new_cfg);
     new_cfg
 }
 
+/// Append curated, validated public trackers to a magnet URI (deduplicated) to accelerate peer discovery.
+pub fn append_public_trackers(magnet: &str) -> String {
+    let mut existing: HashSet<String> = HashSet::new();
+    for part in magnet.split(['?', '&']) {
+        if let Some(tr) = part.strip_prefix("tr=") {
+            if let Ok(decoded) = percent_encoding::percent_decode_str(tr).decode_utf8() {
+                existing.insert(decoded.trim().to_lowercase());
+            } else {
+                existing.insert(tr.trim().to_lowercase());
+            }
+        }
+    }
+
+    const TRACKER_ENCODE_SET: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+
+    let mut out = magnet.to_string();
+    for tracker in DEFAULT_PUBLIC_TRACKERS {
+        let key = tracker.to_lowercase();
+        if existing.contains(&key) {
+            continue;
+        }
+        let encoded =
+            percent_encoding::utf8_percent_encode(tracker, TRACKER_ENCODE_SET).to_string();
+        if out.len() + 4 + encoded.len() > MAX_MAGNET_LEN {
+            break;
+        }
+        out.push_str("&tr=");
+        out.push_str(&encoded);
+        existing.insert(key);
+    }
+    out
+}
+
 /// Smart background monitor enforcing:
 /// 1) Auto-stop seeding (`pause`) at 100% when `stop_seeding_on_complete == true` (0 KB/s upload!)
 /// 2) Active torrent queue count (`max_active_torrents`), always respecting `force_started`.
+/// 3) Ring-buffer download speed samples for UI sparklines.
 async fn run_smart_monitor() {
     loop {
         tokio::time::sleep(Duration::from_millis(1200)).await;
-        let (session_opt, cfg, forced, queued) = {
+        let (session_opt, cfg, forced, queued, stopping) = {
             let g = ENGINE.lock().unwrap();
             (
                 g.session.clone(),
                 g.settings.clone(),
                 g.force_started.clone(),
                 g.queued_paused.clone(),
+                g.shutting_down,
             )
         };
+        if stopping {
+            break;
+        }
         let Some(session) = session_opt else {
             continue;
         };
@@ -396,12 +471,19 @@ async fn run_smart_monitor() {
 
         let mut to_pause: Vec<Arc<librqbit::ManagedTorrent>> = Vec::new();
         let mut to_unpause_from_queue: Vec<usize> = Vec::new();
+        let mut speed_updates: Vec<(usize, u64)> = Vec::new();
         let mut active_non_forced = 0usize;
 
         for (id, handle) in all_handles {
             let stats = handle.stats();
             let is_paused = handle.is_paused();
             let is_forced = forced.contains(&id);
+            let down_bps = stats
+                .live
+                .as_ref()
+                .map(|l| (l.download_speed.mbps * 125_000.0).max(0.0) as u64)
+                .unwrap_or(0);
+            speed_updates.push((id, down_bps));
 
             // Stop seeding immediately when complete (unless user explicitly force-started seeding)
             if cfg.stop_seeding_on_complete && stats.finished && !is_paused && !is_forced {
@@ -415,6 +497,19 @@ async fn run_smart_monitor() {
                 }
             } else if is_paused && queued.contains(&id) && !stats.finished {
                 to_unpause_from_queue.push(id);
+            }
+        }
+
+        // Record speed samples for sparklines
+        if !speed_updates.is_empty() {
+            if let Ok(mut g) = ENGINE.lock() {
+                for (id, bps) in speed_updates {
+                    let hist = g.speed_history.entry(id).or_default();
+                    if hist.len() >= MAX_SPEED_SAMPLES {
+                        hist.remove(0);
+                    }
+                    hist.push(bps);
+                }
             }
         }
 
@@ -442,7 +537,13 @@ fn add_torrent_input(source: &str) -> Result<(AddTorrent<'static>, &'static str)
     let trimmed = source.trim();
     if trimmed.to_lowercase().starts_with("magnet:?") {
         let valid = validate_magnet_uri(trimmed)?;
-        Ok((AddTorrent::from_url(valid), "magnet"))
+        let boost = ENGINE.lock().map(|g| g.settings.boost_trackers).unwrap_or(true);
+        let final_url = if boost {
+            append_public_trackers(&valid)
+        } else {
+            valid
+        };
+        Ok((AddTorrent::from_url(final_url), "magnet"))
     } else {
         let bytes = read_torrent_file_safe(trimmed)?;
         Ok((AddTorrent::from_bytes(bytes), "file"))
@@ -519,6 +620,7 @@ pub async fn inspect_torrent(source: &str) -> Result<TorrentPreview, RustDropErr
                 &HashSet::new(),
                 &HashSet::new(),
                 &HashMap::new(),
+                &HashMap::new(),
                 "",
             );
             Ok(TorrentPreview {
@@ -536,6 +638,7 @@ pub async fn inspect_torrent(source: &str) -> Result<TorrentPreview, RustDropErr
                 &handle,
                 &HashSet::new(),
                 &HashSet::new(),
+                &HashMap::new(),
                 &HashMap::new(),
                 "",
             );
@@ -630,8 +733,52 @@ pub async fn add_torrent(req: AddTorrentRequest) -> Result<TorrentItemSnapshot, 
         &g.force_started,
         &g.queued_paused,
         &g.selected_files,
+        &g.speed_history,
         folder,
     ))
+}
+
+fn resolve_primary_completed_file(
+    output_folder: &str,
+    files: &[TorrentFileEntry],
+    torrent_name: &str,
+) -> Option<String> {
+    if output_folder.trim().is_empty() {
+        return None;
+    }
+    let base = Path::new(output_folder);
+    let mut best: Option<(u64, PathBuf)> = None;
+
+    for f in files {
+        if !f.selected || f.size_bytes == 0 || f.downloaded_bytes < f.size_bytes {
+            continue;
+        }
+        let safe_rel = sanitize_relative_path(&f.path);
+        let candidates = if files.len() > 1 {
+            vec![base.join(sanitize_relative_path(torrent_name)).join(&safe_rel), base.join(&safe_rel)]
+        } else {
+            vec![base.join(&safe_rel)]
+        };
+        for cand in candidates {
+            if cand.is_file() {
+                if let (Ok(canon_base), Ok(canon_cand)) =
+                    (std::fs::canonicalize(base), std::fs::canonicalize(&cand))
+                {
+                    if canon_cand.starts_with(&canon_base) {
+                        let better = best
+                            .as_ref()
+                            .map(|(sz, _)| f.size_bytes > *sz)
+                            .unwrap_or(true);
+                        if better {
+                            best = Some((f.size_bytes, canon_cand));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    best.map(|(_, p)| p.to_string_lossy().to_string())
 }
 
 fn snapshot_handle(
@@ -640,6 +787,7 @@ fn snapshot_handle(
     forced: &HashSet<usize>,
     queued: &HashSet<usize>,
     selected_map: &HashMap<usize, HashSet<usize>>,
+    speed_map: &HashMap<usize, Vec<u64>>,
     output_folder: &str,
 ) -> TorrentItemSnapshot {
     let stats = handle.stats();
@@ -729,6 +877,9 @@ fn snapshot_handle(
         }
     });
 
+    let primary_file_path = resolve_primary_completed_file(output_folder, &files, &name);
+    let speed_history = speed_map.get(&id).cloned().unwrap_or_default();
+
     TorrentItemSnapshot {
         id,
         info_hash,
@@ -747,19 +898,22 @@ fn snapshot_handle(
         force_started: is_forced,
         finished: stats.finished,
         output_folder: output_folder.to_string(),
+        primary_file_path,
+        speed_history,
         error: stats.error.clone(),
         files,
     }
 }
 
 pub fn list_torrents() -> Vec<TorrentItemSnapshot> {
-    let (session_opt, forced, queued, selected_map, folders, default_dir) = {
+    let (session_opt, forced, queued, selected_map, speed_map, folders, default_dir) = {
         let g = ENGINE.lock().unwrap();
         (
             g.session.clone(),
             g.force_started.clone(),
             g.queued_paused.clone(),
             g.selected_files.clone(),
+            g.speed_history.clone(),
             g.output_folders.clone(),
             g.settings.output_dir.clone(),
         )
@@ -776,7 +930,15 @@ pub fn list_torrents() -> Vec<TorrentItemSnapshot> {
                 .get(&id)
                 .map(|s| s.as_str())
                 .unwrap_or(default_dir.as_str());
-            snapshot_handle(id, &handle, &forced, &queued, &selected_map, folder)
+            snapshot_handle(
+                id,
+                &handle,
+                &forced,
+                &queued,
+                &selected_map,
+                &speed_map,
+                folder,
+            )
         })
         .collect();
     items.sort_by_key(|t| std::cmp::Reverse(t.id));
@@ -796,7 +958,65 @@ pub async fn pause_torrent(id: usize) -> Result<(), RustDropError> {
     session
         .pause(&handle)
         .await
-        .map_err(|e| RustDropError::Internal(format!("فشل الإيقاف المؤقت: {e}")))
+        .map_err(|e| {
+            crate::diag::log_error("torrent", format!("pause #{id}: {e:#}"));
+            RustDropError::Internal(format!("فشل الإيقاف المؤقت: {e}"))
+        })
+}
+
+pub async fn pause_all_torrents() -> Result<usize, RustDropError> {
+    let session_opt = ENGINE.lock().unwrap().session.clone();
+    let Some(session) = session_opt else {
+        return Ok(0);
+    };
+    let handles: Vec<(usize, Arc<librqbit::ManagedTorrent>)> =
+        session.with_torrents(|iter| iter.map(|(id, h)| (id, h.clone())).collect());
+    let mut paused_count = 0usize;
+    for (id, handle) in handles {
+        if !handle.is_paused() && !handle.stats().finished {
+            if session.pause(&handle).await.is_ok() {
+                paused_count += 1;
+                let mut g = ENGINE.lock().unwrap();
+                g.force_started.remove(&id);
+                g.queued_paused.insert(id);
+            }
+        }
+    }
+    Ok(paused_count)
+}
+
+pub async fn resume_queued_after_wifi() -> Result<usize, RustDropError> {
+    let (session_opt, cfg, queued) = {
+        let g = ENGINE.lock().unwrap();
+        (g.session.clone(), g.settings.clone(), g.queued_paused.clone())
+    };
+    let Some(session) = session_opt else {
+        return Ok(0);
+    };
+    let mut resumed = 0usize;
+    for id in queued.into_iter().take(cfg.max_active_torrents) {
+        if let Some(handle) = session.get(TorrentIdOrHash::Id(id)) {
+            if handle.is_paused() && !handle.stats().finished && session.unpause(&handle).await.is_ok()
+            {
+                ENGINE.lock().unwrap().queued_paused.remove(&id);
+                resumed += 1;
+            }
+        }
+    }
+    Ok(resumed)
+}
+
+/// Gracefully flush DHT routing table, session JSON, and fastresume state before exiting.
+pub async fn shutdown_session() {
+    let session_opt = {
+        let mut g = ENGINE.lock().unwrap();
+        g.shutting_down = true;
+        save_persisted_settings(&g.settings);
+        g.session.take()
+    };
+    if let Some(session) = session_opt {
+        session.stop().await;
+    }
 }
 
 pub async fn resume_torrent(id: usize, force_start: bool) -> Result<(), RustDropError> {
@@ -816,7 +1036,10 @@ pub async fn resume_torrent(id: usize, force_start: bool) -> Result<(), RustDrop
     session
         .unpause(&handle)
         .await
-        .map_err(|e| RustDropError::Internal(format!("فشل الاستئناف: {e}")))
+        .map_err(|e| {
+            crate::diag::log_error("torrent", format!("resume #{id}: {e:#}"));
+            RustDropError::Internal(format!("فشل الاستئناف: {e}"))
+        })
 }
 
 pub async fn update_torrent_files(id: usize, only_files: Vec<usize>) -> Result<(), RustDropError> {
@@ -833,7 +1056,10 @@ pub async fn update_torrent_files(id: usize, only_files: Vec<usize>) -> Result<(
     session
         .update_only_files(&handle, &set)
         .await
-        .map_err(|e| RustDropError::Internal(format!("فشل تحديث الملفات المحددة: {e}")))?;
+        .map_err(|e| {
+            crate::diag::log_error("torrent", format!("update_files #{id}: {e:#}"));
+            RustDropError::Internal(format!("فشل تحديث الملفات المحددة: {e}"))
+        })?;
     ENGINE.lock().unwrap().selected_files.insert(id, set);
     Ok(())
 }
@@ -846,11 +1072,15 @@ pub async fn delete_torrent(id: usize, delete_files: bool) -> Result<(), RustDro
         g.queued_paused.remove(&id);
         g.selected_files.remove(&id);
         g.output_folders.remove(&id);
+        g.speed_history.remove(&id);
     }
     session
         .delete(TorrentIdOrHash::Id(id), delete_files)
         .await
-        .map_err(|e| RustDropError::Internal(format!("فشل حذف التورنت: {e}")))
+        .map_err(|e| {
+            crate::diag::log_error("torrent", format!("delete #{id}: {e:#}"));
+            RustDropError::Internal(format!("فشل حذف التورنت: {e}"))
+        })
 }
 
 #[cfg(test)]
@@ -872,6 +1102,16 @@ mod tests {
     }
 
     #[test]
+    fn appends_public_trackers_without_duplicates() {
+        let base = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&tr=udp%3A%2F%2Ftracker.opentrackr.org%3A1337%2Fannounce";
+        let boosted = append_public_trackers(base);
+        assert!(boosted.contains("open.stealth.si"));
+        assert!(boosted.contains("tracker.torrent.eu.org"));
+        // Existing tracker must not be duplicated
+        assert_eq!(boosted.to_lowercase().matches("tracker.opentrackr.org").count(), 1);
+    }
+
+    #[test]
     fn sanitizes_traversal_paths() {
         assert_eq!(sanitize_relative_path("../../etc/passwd"), "etc/passwd");
         assert_eq!(sanitize_relative_path(r"C:\Windows\System32\bad.exe"), "Windows/System32/bad.exe");
@@ -880,11 +1120,46 @@ mod tests {
     }
 
     #[test]
-    fn default_torrent_settings_use_smart_low_upload() {
+    fn default_torrent_settings_use_smart_low_upload_and_backward_compat() {
         let s = TorrentSettings::default();
         assert_eq!(s.upload_limit_kbps, 20);
         assert!(s.stop_seeding_on_complete);
+        assert!(s.boost_trackers);
         assert_eq!(s.download_limit_kbps, 0);
+
+        // Older JSON without `boost_trackers` must deserialize cleanly with default true
+        let legacy = r#"{"upload_limit_kbps":15,"download_limit_kbps":0,"stop_seeding_on_complete":true,"max_active_torrents":2,"output_dir":"","state_dir":""}"#;
+        let parsed: TorrentSettings = serde_json::from_str(legacy).unwrap();
+        assert_eq!(parsed.upload_limit_kbps, 15);
+        assert!(parsed.boost_trackers);
+    }
+
+    #[test]
+    fn resolves_primary_completed_file_safely_inside_output_dir() {
+        let tmp = std::env::temp_dir().join(format!("rustdrop_pf_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("album")).unwrap();
+        let file_ok = tmp.join("album/video.mp4");
+        std::fs::write(&file_ok, b"12345678").unwrap();
+
+        let entries = vec![TorrentFileEntry {
+            index: 0,
+            name: "video.mp4".into(),
+            path: "video.mp4".into(),
+            size_bytes: 8,
+            downloaded_bytes: 8,
+            selected: true,
+        }, TorrentFileEntry {
+            index: 1,
+            name: "evil.txt".into(),
+            path: "../../etc/passwd".into(),
+            size_bytes: 9999,
+            downloaded_bytes: 9999,
+            selected: true,
+        }];
+        let found = resolve_primary_completed_file(tmp.to_str().unwrap(), &entries, "album");
+        assert!(found.unwrap().ends_with("album/video.mp4"));
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 
     #[test]

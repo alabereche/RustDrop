@@ -1,0 +1,82 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  font-family: system-ui, sans-serif;
+}
+
+.bubble-stage {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  margin: 3px auto;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.34), rgba(20, 22, 34, 0.86));
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  box-shadow:
+    0 12px 26px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s ease;
+}
+
+.bubble-stage:hover {
+  transform: scale(1.06);
+  border-color: #ff5e3a;
+}
+
+.bubble-stage.drag-over {
+  transform: scale(1.1);
+  border-color: #ff3b5c;
+  background: radial-gradient(circle at 30% 25%, rgba(255, 94, 58, 0.55), rgba(255, 59, 92, 0.82));
+}
+
+.bubble-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 94, 58, 0.0);
+  transition: border-color 0.15s ease;
+  pointer-events: none;
+}
+
+.bubble-stage.drag-over .bubble-ring {
+  border-color: rgba(255, 94, 58, 0.85);
+}
+
+.bubble-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  pointer-events: none;
+}
+
+.bubble-badge {
+  position: absolute;
+  bottom: 2px;
+  right: 2px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #30d158;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 2px solid #141622;
+}
+
+.bubble-badge[hidden] {
+  display: none !important;
+}

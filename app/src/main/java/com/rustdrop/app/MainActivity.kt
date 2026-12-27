@@ -30,6 +30,7 @@ import androidx.fragment.app.FragmentActivity
 import com.rustdrop.app.data.DownloadStatus
 import com.rustdrop.app.ui.MainViewModel
 import com.rustdrop.app.ui.NavTab
+import com.rustdrop.app.ui.components.ConverterSheet
 import com.rustdrop.app.ui.components.GlassAmbientBackdrop
 import com.rustdrop.app.ui.components.MiniPlayerBar
 import com.rustdrop.app.ui.components.PlaylistPickerSheet
@@ -45,6 +46,7 @@ import com.rustdrop.app.ui.theme.RustDropTheme
 
 class MainActivity : FragmentActivity() {
     private val viewModel: MainViewModel by viewModels()
+    private var pendingBatchTargetFormat: String = "compress:whatsapp"
 
     private val notificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -55,6 +57,14 @@ class MainActivity : FragmentActivity() {
     ) { uri ->
         if (uri != null) {
             viewModel.handleTorrentFileUri(uri)
+        }
+    }
+
+    private val batchImagePicker = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            viewModel.processBatchImages(uris, pendingBatchTargetFormat)
         }
     }
 
@@ -89,6 +99,13 @@ class MainActivity : FragmentActivity() {
             val torrentSettings by viewModel.torrentSettings.collectAsState()
             val torrentPreview by viewModel.torrentPreview.collectAsState()
             val editingTorrent by viewModel.editingTorrent.collectAsState()
+
+            val diagLogs by viewModel.diagLogs.collectAsState()
+            val updateResult by viewModel.updateResult.collectAsState()
+            val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsState()
+            val showConverterSheet by viewModel.showConverterSheet.collectAsState()
+            val isConvertingBatch by viewModel.isConvertingBatch.collectAsState()
+            val converterStatus by viewModel.converterStatus.collectAsState()
 
             LaunchedEffect(Unit) {
                 viewModel.checkAutoPaste()
@@ -139,6 +156,7 @@ class MainActivity : FragmentActivity() {
                                 onDismissClipboard = viewModel::dismissClipboardSuggestion,
                                 onAnalyzeClick = { viewModel.analyzeUrl() },
                                 onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
+                                onOpenConverter = viewModel::openConverterSheet,
                                 onOpenDownload = viewModel::openMedia
                             )
                             NavTab.DOWNLOADS -> DownloadsScreen(
@@ -168,8 +186,10 @@ class MainActivity : FragmentActivity() {
                                 },
                                 onInspectClick = { viewModel.inspectTorrentSource() },
                                 onPause = viewModel::pauseTorrent,
+                                onPauseAll = viewModel::pauseAllTorrents,
                                 onResume = viewModel::resumeTorrent,
                                 onEditFiles = viewModel::openTorrentEditSheet,
+                                onOpenFile = viewModel::openTorrentPrimaryFile,
                                 onOpenFolder = viewModel::openTorrentFolder,
                                 onDelete = viewModel::deleteTorrent,
                                 onSaveSettings = viewModel::saveTorrentSettings
@@ -179,7 +199,15 @@ class MainActivity : FragmentActivity() {
                                 engineVersion = viewModel.engineVersion,
                                 configStatus = configStatus,
                                 isRefreshingConfig = isRefreshingConfig,
+                                diagLogs = diagLogs,
+                                updateResult = updateResult,
+                                isCheckingUpdate = isCheckingUpdate,
                                 onRefreshConfig = { viewModel.refreshRemoteConfig(showToast = true) },
+                                onCheckUpdate = viewModel::checkForUpdate,
+                                onOpenUpdateUrl = viewModel::openUpdateUrl,
+                                onRefreshDiagLogs = viewModel::refreshDiagLogs,
+                                onCopyLastDiagError = viewModel::copyLastDiagError,
+                                onClearDiagLogs = viewModel::clearDiagLogs,
                                 onQualityChange = viewModel::updateDefaultQuality,
                                 onConcurrencyChange = viewModel::updateConcurrency,
                                 onAutoPasteChange = viewModel::updateAutoPaste,
@@ -262,6 +290,18 @@ class MainActivity : FragmentActivity() {
                             onDismiss = viewModel::dismissTorrentSheet,
                             onConfirm = { selected, _ ->
                                 viewModel.updateTorrentSelectedFiles(tr.id, selected)
+                            }
+                        )
+                    }
+
+                    if (showConverterSheet) {
+                        ConverterSheet(
+                            isBusy = isConvertingBatch,
+                            statusText = converterStatus,
+                            onDismiss = viewModel::dismissConverterSheet,
+                            onPickAndProcess = { targetFormat ->
+                                pendingBatchTargetFormat = targetFormat
+                                batchImagePicker.launch(arrayOf("image/*"))
                             }
                         )
                     }

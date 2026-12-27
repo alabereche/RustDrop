@@ -1,15 +1,18 @@
 pub mod audio_convert;
 pub mod captions;
 pub mod clients;
+pub mod diag;
 pub mod downloader;
 pub mod error;
 pub mod extractor;
 pub mod hls;
+pub mod media_tools;
 pub mod models;
 pub mod platforms;
 pub mod remote_config;
 pub mod session;
 pub mod torrent;
+pub mod updater;
 pub mod url_parser;
 
 use models::{ApiResponse, DownloadRequest, ResolveOptions};
@@ -29,7 +32,7 @@ pub fn runtime() -> &'static Runtime {
 }
 
 pub fn engine_version() -> &'static str {
-    "Rust Core • v1.4.1"
+    "Rust Core • v1.5.0"
 }
 
 pub fn resolve_url_json(url: &str, options_json: &str) -> String {
@@ -43,8 +46,11 @@ pub fn resolve_url_json(url: &str, options_json: &str) -> String {
     match result {
         Ok(data) => serde_json::to_string(&ApiResponse::success(data))
             .unwrap_or_else(|e| format!(r#"{{"ok":false,"error":"{e}"}}"#)),
-        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
-            .unwrap_or_else(|_| r#"{"ok":false,"error":"Internal error"}"#.into()),
+        Err(e) => {
+            diag::log_error("resolve", e.to_string());
+            serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+                .unwrap_or_else(|_| r#"{"ok":false,"error":"Internal error"}"#.into())
+        }
     }
 }
 
@@ -259,6 +265,87 @@ pub fn torrent_update_settings_json(settings_json: &str) -> String {
     };
     let saved = torrent::update_settings(cfg);
     serde_json::to_string(&ApiResponse::success(saved)).unwrap_or_default()
+}
+
+pub fn torrent_pause_all_json() -> String {
+    match runtime().block_on(torrent::pause_all_torrents()) {
+        Ok(n) => serde_json::to_string(&ApiResponse::success(n)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_resume_wifi_json() -> String {
+    match runtime().block_on(torrent::resume_queued_after_wifi()) {
+        Ok(n) => serde_json::to_string(&ApiResponse::success(n)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
+}
+
+pub fn torrent_shutdown_json() -> String {
+    runtime().block_on(torrent::shutdown_session());
+    serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default()
+}
+
+pub fn diag_get_logs_json() -> String {
+    serde_json::to_string(&ApiResponse::success(diag::get_logs())).unwrap_or_default()
+}
+
+pub fn diag_clear_logs_json() -> String {
+    diag::clear_logs();
+    serde_json::to_string(&ApiResponse::success(true)).unwrap_or_default()
+}
+
+pub fn check_update_json(current_version: &str, platform: &str) -> String {
+    match runtime().block_on(updater::check_for_update(current_version, platform)) {
+        Ok(res) => serde_json::to_string(&ApiResponse::success(res)).unwrap_or_default(),
+        Err(e) => {
+            diag::log_error("updater", &e);
+            serde_json::to_string(&ApiResponse::<()>::err("UPDATE_ERR", e)).unwrap_or_default()
+        }
+    }
+}
+
+pub fn get_compress_presets_json() -> String {
+    serde_json::to_string(&ApiResponse::success(media_tools::compress_presets()))
+        .unwrap_or_default()
+}
+
+pub fn compress_image_json(input_path: &str, preset_id: &str, output_dir: &str) -> String {
+    let out_opt = if output_dir.trim().is_empty() {
+        None
+    } else {
+        Some(output_dir)
+    };
+    match media_tools::compress_image_smart(input_path, preset_id, out_opt) {
+        Ok(r) => serde_json::to_string(&ApiResponse::success(r)).unwrap_or_default(),
+        Err(e) => {
+            diag::log_error("compress", &e);
+            serde_json::to_string(&ApiResponse::<()>::err("COMPRESS_ERR", e)).unwrap_or_default()
+        }
+    }
+}
+
+pub fn batch_process_images_json(
+    inputs_json: &str,
+    target_format: &str,
+    output_dir: &str,
+) -> String {
+    let inputs: Vec<String> = match serde_json::from_str(inputs_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return serde_json::to_string(&ApiResponse::<()>::err("INVALID_LIST", e.to_string()))
+                .unwrap_or_default();
+        }
+    };
+    let out_opt = if output_dir.trim().is_empty() {
+        None
+    } else {
+        Some(output_dir)
+    };
+    let summary = media_tools::batch_process_images(&inputs, target_format, out_opt);
+    serde_json::to_string(&ApiResponse::success(summary)).unwrap_or_default()
 }
 
 #[cfg(target_os = "android")]
@@ -550,6 +637,112 @@ mod android_jni {
         let s = get_str(&mut env, &settings_json);
         let out = std::panic::catch_unwind(|| torrent_update_settings_json(&s))
             .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر حفظ الإعدادات"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentPauseAll(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(torrent_pause_all_json)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر إيقاف التورنتات"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentResumeWifi(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(torrent_resume_wifi_json)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر الاستئناف"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeTorrentShutdown(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(torrent_shutdown_json)
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر الإغلاق"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeGetDiagLogs(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(diag_get_logs_json)
+            .unwrap_or_else(|_| r#"{"ok":true,"data":[]}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeClearDiagLogs(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(diag_clear_logs_json)
+            .unwrap_or_else(|_| r#"{"ok":true,"data":true}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeCheckUpdate(
+        mut env: JNIEnv,
+        _class: JClass,
+        current_version: JString,
+        platform: JString,
+    ) -> jstring {
+        let ver = get_str(&mut env, &current_version);
+        let plat = get_str(&mut env, &platform);
+        let out = std::panic::catch_unwind(|| check_update_json(&ver, &plat))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر فحص التحديث"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeGetCompressPresets(
+        env: JNIEnv,
+        _class: JClass,
+    ) -> jstring {
+        let out = std::panic::catch_unwind(get_compress_presets_json)
+            .unwrap_or_else(|_| r#"{"ok":true,"data":[]}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeCompressImage(
+        mut env: JNIEnv,
+        _class: JClass,
+        input_path: JString,
+        preset_id: JString,
+        output_dir: JString,
+    ) -> jstring {
+        let inp = get_str(&mut env, &input_path);
+        let pr = get_str(&mut env, &preset_id);
+        let od = get_str(&mut env, &output_dir);
+        let out = std::panic::catch_unwind(|| compress_image_json(&inp, &pr, &od))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر ضغط الصورة"}"#.into());
+        ret_str(&env, &out)
+    }
+
+    #[no_mangle]
+    pub extern "system" fn Java_com_rustdrop_app_RustBridge_nativeBatchProcessImages(
+        mut env: JNIEnv,
+        _class: JClass,
+        inputs_json: JString,
+        target_format: JString,
+        output_dir: JString,
+    ) -> jstring {
+        let ij = get_str(&mut env, &inputs_json);
+        let tf = get_str(&mut env, &target_format);
+        let od = get_str(&mut env, &output_dir);
+        let out = std::panic::catch_unwind(|| batch_process_images_json(&ij, &tf, &od))
+            .unwrap_or_else(|_| r#"{"ok":false,"error":"تعذّر تحويل الدفعة"}"#.into());
         ret_str(&env, &out)
     }
 }

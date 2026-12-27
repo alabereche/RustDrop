@@ -3,6 +3,7 @@ package com.rustdrop.app.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,6 +47,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -76,6 +82,31 @@ fun TorrentPreviewSheet(
         mutableStateOf(initial)
     }
     var forceStart by remember { mutableStateOf(false) }
+    var query by remember(files) { mutableStateOf("") }
+    var extFilter by remember(files) { mutableStateOf("all") }
+
+    val extCounts = remember(files) {
+        files.mapNotNull { entry ->
+            val idx = entry.name.lastIndexOf('.')
+            if (idx > 0 && idx < entry.name.length - 1) {
+                entry.name.substring(idx + 1).lowercase().takeIf { it.length <= 6 }
+            } else null
+        }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.take(6)
+    }
+
+    val visibleFiles = remember(files, query, extFilter) {
+        val q = query.trim().lowercase()
+        files.filter { entry ->
+            val extOk = if (extFilter == "all") {
+                true
+            } else {
+                val idx = entry.name.lastIndexOf('.')
+                idx > 0 && entry.name.substring(idx + 1).equals(extFilter, ignoreCase = true)
+            }
+            val qOk = q.isEmpty() || entry.name.lowercase().contains(q) || entry.path.lowercase().contains(q)
+            extOk && qOk
+        }
+    }
 
     val selectedBytes = files.filter { it.index in selectedSet }.sumOf { it.sizeBytes }
 
@@ -100,7 +131,6 @@ fun TorrentPreviewSheet(
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -143,7 +173,76 @@ fun TorrentPreviewSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // Select All / Deselect All toolbar
+            // Search box
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .neumorphicWell(cornerRadius = 14.dp)
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = null,
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "بحث داخل أسماء الملفات...",
+                            color = palette.textMuted,
+                            fontSize = 12.sp
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = palette.textPrimary, fontSize = 12.sp),
+                        cursorBrush = SolidColor(palette.accentStart),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (query.isNotEmpty()) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "مسح البحث",
+                        tint = palette.textMuted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable { query = "" }
+                    )
+                }
+            }
+
+            if (extCounts.size > 1) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ExtFilterChip(
+                        label = "الكل (${files.size})",
+                        active = extFilter == "all",
+                        onClick = { extFilter = "all" }
+                    )
+                    extCounts.forEach { (ext, count) ->
+                        ExtFilterChip(
+                            label = "\u200E.$ext ($count)",
+                            active = extFilter == ext,
+                            onClick = { extFilter = ext }
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -157,23 +256,26 @@ fun TorrentPreviewSheet(
                     )
                 )
                 Row {
-                    TextButton(onClick = { selectedSet = files.map { it.index }.toSet() }) {
-                        Text("الكل", color = palette.accentStart, fontSize = 13.sp)
+                    TextButton(onClick = {
+                        selectedSet = selectedSet + visibleFiles.map { it.index }.toSet()
+                    }) {
+                        Text("تحديد المطابق", color = palette.accentStart, fontSize = 12.sp)
                     }
-                    TextButton(onClick = { selectedSet = emptySet() }) {
-                        Text("إلغاء", color = palette.textMuted, fontSize = 13.sp)
+                    TextButton(onClick = {
+                        selectedSet = selectedSet - visibleFiles.map { it.index }.toSet()
+                    }) {
+                        Text("إلغاء المطابق", color = palette.textMuted, fontSize = 12.sp)
                     }
                 }
             }
 
-            // Files list
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 120.dp, max = 340.dp),
+                    .heightIn(min = 120.dp, max = 300.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(files, key = { it.index }) { entry ->
+                items(visibleFiles, key = { it.index }) { entry ->
                     val checked = entry.index in selectedSet
                     val pct = if (entry.sizeBytes > 0 && entry.downloadedBytes > 0) {
                         " • ${((entry.downloadedBytes * 100) / entry.sizeBytes).coerceIn(0, 100)}%"
@@ -240,7 +342,7 @@ fun TorrentPreviewSheet(
             }
 
             if (!isEditMode) {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -288,7 +390,7 @@ fun TorrentPreviewSheet(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
 
             GradientActionButton(
                 text = if (isEditMode) "حفظ الملفات المحددة" else "بدء التحميل",
@@ -297,7 +399,31 @@ fun TorrentPreviewSheet(
                 onClick = { onConfirm(selectedSet.sorted(), forceStart) }
             )
 
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
         }
+    }
+}
+
+@Composable
+private fun ExtFilterChip(label: String, active: Boolean, onClick: () -> Unit) {
+    val palette = LocalRustDropPalette.current
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (active) palette.accentStart else palette.well)
+            .border(
+                width = 0.8.dp,
+                color = if (active) Color.Transparent else palette.rimSoft,
+                shape = RoundedCornerShape(999.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (active) Color.White else palette.textMuted,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

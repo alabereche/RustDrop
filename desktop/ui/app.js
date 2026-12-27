@@ -158,7 +158,7 @@
     }
     if (name === "downloads") renderDownloads();
     if (name === "torrent") { ensureTorrentReady(); renderTorrents(); }
-    if (name === "settings") loadTorrentSettings();
+    if (name === "settings") { loadTorrentSettings(); loadDiagLogs(); }
     if (name === "home") renderRecent();
   }
 
@@ -1365,6 +1365,7 @@
     download_limit_kbps: 0,
     stop_seeding_on_complete: true,
     max_active_torrents: 2,
+    boost_trackers: true,
     output_dir: "",
     state_dir: "",
   };
@@ -1373,6 +1374,8 @@
   let tpEditId = null;
   let tpFiles = [];
   let tpSelected = new Set();
+  let tpSearchQuery = "";
+  let tpExtFilter = "all";
   let tdPendingId = null;
 
   const tpDialog = $("torrent-preview-dialog");
@@ -1395,6 +1398,7 @@
     if ($("tr-download-limit")) $("tr-download-limit").value = String(torrentSettings.download_limit_kbps ?? 0);
     if ($("tr-max-active")) $("tr-max-active").value = String(torrentSettings.max_active_torrents ?? 2);
     if ($("tr-stop-seeding")) $("tr-stop-seeding").checked = Boolean(torrentSettings.stop_seeding_on_complete);
+    if ($("tr-boost-trackers")) $("tr-boost-trackers").checked = torrentSettings.boost_trackers !== false;
     syncTorrentPolicyPill();
   }
 
@@ -1439,9 +1443,30 @@
           badge.textContent = String(activeTr);
           badge.hidden = activeTr === 0;
         }
+        const pauseAllBtn = $("btn-torrent-pause-all");
+        if (pauseAllBtn) pauseAllBtn.hidden = activeTr === 0;
         if (views.torrent && !views.torrent.hidden) renderTorrents();
       }
     } catch (_) {}
+  }
+
+  function makeSparklineSvg(samples) {
+    if (!Array.isArray(samples) || samples.length < 2) return "";
+    const maxVal = Math.max(...samples, 1);
+    if (samples.every((v) => v <= 0)) return "";
+    const w = 220;
+    const h = 22;
+    const step = w / Math.max(samples.length - 1, 1);
+    const pts = samples.map((v, i) => {
+      const x = (i * step).toFixed(1);
+      const y = (h - 2 - (v / maxVal) * (h - 4)).toFixed(1);
+      return `${x},${y}`;
+    }).join(" ");
+    const areaPts = `0,${h} ${pts} ${w},${h}`;
+    return `<svg class="tr-sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+      <polygon points="${areaPts}" fill="rgba(255,94,58,0.16)" />
+      <polyline points="${pts}" fill="none" stroke="#ff5e3a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+    </svg>`;
   }
 
   function renderTorrents() {
@@ -1492,11 +1517,14 @@
         ? `<progress class="dl-progress" aria-label="جاري فحص ${escapeAttr(tr.name)}"></progress>`
         : `<progress class="dl-progress" max="100" value="${pct}" aria-label="تقدّم ${escapeAttr(tr.name)}"></progress>`;
 
+      const sparkHtml = makeSparklineSvg(tr.speed_history);
       const errHtml = tr.error ? `<div class="dl-err">${escapeHtml(tr.error)}</div>` : "";
 
       const isActive = tr.state === "downloading" || tr.state === "seeding" || tr.state === "initializing";
       const actions = [];
-      if (isActive) {
+      if (tr.finished && tr.primary_file_path) {
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="تشغيل/فتح الملف المكتمل" aria-label="فتح الملف">▶</button>`);
+      } else if (isActive) {
         actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>`);
       } else {
         actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="استئناف" aria-label="استئناف">▶</button>`);
@@ -1514,6 +1542,7 @@
           <h2 class="dl-title" title="${escapeAttr(tr.name)}">${escapeHtml(tr.name)}</h2>
           <div class="dl-meta">${meta.join("")}</div>
           ${progHtml}
+          ${sparkHtml}
           ${errHtml}
         </div>
         <div class="dl-actions">${actions.join("")}</div>
@@ -1523,7 +1552,9 @@
         btn.addEventListener("click", async () => {
           const act = btn.dataset.trAct;
           try {
-            if (act === "pause") {
+            if (act === "open-file" && tr.primary_file_path) {
+              await invoke("open_file", { path: tr.primary_file_path });
+            } else if (act === "pause") {
               await invoke("torrent_pause", { id: tr.id });
             } else if (act === "resume") {
               await invoke("torrent_resume", { id: tr.id, forceStart: false });
@@ -1538,7 +1569,7 @@
             } else if (act === "files") {
               openTorrentEditDialog(tr);
             } else if (act === "folder") {
-              await invoke("open_folder", { path: tr.output_folder || settings.download_dir });
+              await invoke("open_folder", { path: tr.primary_file_path || tr.output_folder || settings.download_dir });
             } else if (act === "delete") {
               openTorrentDeleteDialog(tr);
             }
@@ -1553,6 +1584,51 @@
     }
   }
 
+  function fileExtOf(name) {
+    const idx = String(name || "").lastIndexOf(".");
+    if (idx <= 0 || idx === name.length - 1) return "";
+    return name.slice(idx + 1).toLowerCase();
+  }
+
+  function filteredTpFiles() {
+    const q = tpSearchQuery.trim().toLowerCase();
+    return tpFiles.filter((f) => {
+      if (tpExtFilter !== "all" && fileExtOf(f.name) !== tpExtFilter) return false;
+      if (q && !(f.name || "").toLowerCase().includes(q) && !(f.path || "").toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }
+
+  function renderTpExtChips() {
+    const box = $("tp-ext-chips");
+    if (!box) return;
+    const counts = new Map();
+    for (const f of tpFiles) {
+      const ext = fileExtOf(f.name);
+      if (ext && ext.length <= 6) counts.set(ext, (counts.get(ext) || 0) + 1);
+    }
+    const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 7);
+    box.innerHTML = "";
+    if (top.length <= 1) return;
+
+    const addChip = (ext, label) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = `ext-chip${tpExtFilter === ext ? " active" : ""}`;
+      b.textContent = label;
+      b.addEventListener("click", () => {
+        tpExtFilter = ext;
+        renderTpExtChips();
+        renderTpFiles();
+      });
+      box.appendChild(b);
+    };
+    addChip("all", `الكل (${tpFiles.length})`);
+    for (const [ext, n] of top) addChip(ext, `.${ext} (${n})`);
+  }
+
   function updateTpSummary() {
     let bytes = 0;
     for (const f of tpFiles) {
@@ -1565,7 +1641,13 @@
   function renderTpFiles() {
     const box = $("tp-files-list");
     box.innerHTML = "";
-    for (const f of tpFiles) {
+    const visible = filteredTpFiles();
+    if (visible.length === 0) {
+      box.innerHTML = `<div class="qd-note" style="text-align:center;padding:18px;">لا توجد ملفات مطابقة للبحث.</div>`;
+      updateTpSummary();
+      return;
+    }
+    for (const f of visible) {
       const row = document.createElement("label");
       row.className = "tr-file-row";
       const checked = tpSelected.has(f.index);
@@ -1596,12 +1678,16 @@
     tpEditId = null;
     tpFiles = Array.isArray(preview.files) ? preview.files : [];
     tpSelected = new Set(tpFiles.map((f) => f.index));
+    tpSearchQuery = "";
+    tpExtFilter = "all";
+    if ($("tp-search")) $("tp-search").value = "";
     $("tp-title").textContent = preview.name || "اختيار ملفات التورنت";
     $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(preview.total_bytes)}`;
     $("tp-hash-badge").textContent = (preview.info_hash || "").slice(0, 16);
     $("tp-force-row").hidden = false;
     $("tp-force-start").checked = false;
     $("btn-tp-confirm-label").textContent = "بدء التحميل";
+    renderTpExtChips();
     renderTpFiles();
     if (!tpDialog.open) tpDialog.showModal();
   }
@@ -1613,11 +1699,15 @@
     tpFiles = Array.isArray(tr.files) ? tr.files : [];
     tpSelected = new Set(tpFiles.filter((f) => f.selected !== false).map((f) => f.index));
     if (tpSelected.size === 0) tpSelected = new Set(tpFiles.map((f) => f.index));
+    tpSearchQuery = "";
+    tpExtFilter = "all";
+    if ($("tp-search")) $("tp-search").value = "";
     $("tp-title").textContent = `تعديل ملفات: ${tr.name}`;
     $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(tr.total_bytes)}`;
     $("tp-hash-badge").textContent = (tr.info_hash || "").slice(0, 16);
     $("tp-force-row").hidden = true;
     $("btn-tp-confirm-label").textContent = "حفظ الملفات المحددة";
+    renderTpExtChips();
     renderTpFiles();
     if (!tpDialog.open) tpDialog.showModal();
   }
@@ -1714,13 +1804,32 @@
     });
   }
 
+  if ($("btn-torrent-pause-all")) {
+    $("btn-torrent-pause-all").addEventListener("click", async () => {
+      try {
+        const n = await invoke("torrent_pause_all");
+        toast(`تم إيقاف ${n || 0} مهمة تورنت مؤقتاً`, "info");
+        await pollTorrents();
+      } catch (e) {
+        toast(String(e), "err");
+      }
+    });
+  }
+
+  if ($("tp-search")) {
+    $("tp-search").addEventListener("input", (e) => {
+      tpSearchQuery = e.target.value || "";
+      renderTpFiles();
+    });
+  }
+
   $("tp-close").addEventListener("click", () => tpDialog.close());
   $("btn-tp-select-all").addEventListener("click", () => {
-    tpSelected = new Set(tpFiles.map((f) => f.index));
+    for (const f of filteredTpFiles()) tpSelected.add(f.index);
     renderTpFiles();
   });
   $("btn-tp-deselect-all").addEventListener("click", () => {
-    tpSelected.clear();
+    for (const f of filteredTpFiles()) tpSelected.delete(f.index);
     renderTpFiles();
   });
   $("btn-tp-confirm").addEventListener("click", async () => {
@@ -1774,15 +1883,141 @@
         download_limit_kbps: Math.max(0, Math.min(500000, Math.round(Number($("tr-download-limit").value) || 0))),
         max_active_torrents: Math.max(1, Math.min(10, Math.round(Number($("tr-max-active").value) || 2))),
         stop_seeding_on_complete: Boolean($("tr-stop-seeding").checked),
+        boost_trackers: Boolean($("tr-boost-trackers")?.checked ?? true),
       };
       try {
         const saved = await invoke("torrent_save_settings", { settings: next });
         torrentSettings = { ...torrentSettings, ...saved };
         syncTorrentSettingsUI();
-        toast("تم حفظ إعدادات التورنت (الرفع الذكي)", "ok");
+        toast("تم حفظ إعدادات التورنت وتطبيق الحدود فوراً", "ok");
       } catch (e) {
         toast(String(e), "err");
       }
+    });
+  }
+
+  // ===== Batch Convert & Smart Compress =====
+  if ($("btn-batch-pick")) {
+    $("btn-batch-pick").addEventListener("click", async () => {
+      if (!tauriDialog || !tauriDialog.open) return toast("منتقي الملفات غير متاح", "err");
+      const target = $("batch-target-select").value;
+      try {
+        const picked = await tauriDialog.open({
+          multiple: true,
+          title: "اختر مجموعة ملفات للتحويل أو الضغط",
+        });
+        if (!Array.isArray(picked) || picked.length === 0) return;
+        const btn = $("btn-batch-pick");
+        btn.disabled = true;
+        btn.textContent = `جاري معالجة ${picked.length} ملف...`;
+        const summary = await invoke("batch_convert_files", { paths: picked, targetFormat: target });
+        const saved = summary.total_original_bytes > summary.total_output_bytes && summary.total_original_bytes > 0
+          ? ` • تم توفير ${Math.round(((summary.total_original_bytes - summary.total_output_bytes) / summary.total_original_bytes) * 100)}%`
+          : "";
+        $("batch-result-text").textContent = `تم تحويل ${summary.succeeded} / ${summary.total} ملف بنجاح${summary.failed > 0 ? ` (فشل ${summary.failed})` : ""}${saved}`;
+        $("batch-result-bar").hidden = false;
+        toast(`اكتملت الدفعة: ${summary.succeeded}/${summary.total}`, summary.failed > 0 ? "info" : "ok");
+      } catch (e) {
+        toast(String(e), "err");
+      } finally {
+        $("btn-batch-pick").disabled = false;
+        $("btn-batch-pick").textContent = "اختيار عدة ملفات";
+      }
+    });
+  }
+
+  // ===== Floating Drop Bubble =====
+  const bubbleToggle = $("setting-drop-bubble");
+  if (bubbleToggle) {
+    bubbleToggle.addEventListener("change", async (e) => {
+      try {
+        const enabled = await invoke("set_drop_bubble_enabled", { enabled: e.target.checked });
+        bubbleToggle.checked = Boolean(enabled);
+        toast(enabled ? "تم تشغيل كرة السحب العائمة" : "تم إغلاق كرة السحب العائمة", "ok");
+      } catch (err) {
+        e.target.checked = !e.target.checked;
+        toast(String(err), "err");
+      }
+    });
+  }
+
+  // ===== Auto-Update Check =====
+  let pendingUpdateUrl = "";
+  if ($("btn-check-update")) {
+    $("btn-check-update").addEventListener("click", async () => {
+      const btn = $("btn-check-update");
+      btn.disabled = true;
+      btn.textContent = "جاري الفحص...";
+      try {
+        const res = await invoke("check_app_update");
+        if (res.update_available) {
+          pendingUpdateUrl = res.download_url || res.repo_url || "";
+          $("update-status-text").textContent = `يتوفر تحديث جديد: v${res.latest_version} — ${res.notes_ar || ""}`;
+          $("btn-open-update").hidden = !pendingUpdateUrl;
+          toast(`يتوفر تحديث جديد v${res.latest_version}`, "ok");
+        } else {
+          $("update-status-text").textContent = `أنت تستخدم أحدث إصدار (v${res.current_version})`;
+          $("btn-open-update").hidden = true;
+          toast("لديك أحدث إصدار بالفعل", "ok");
+        }
+      } catch (e) {
+        $("update-status-text").textContent = String(e);
+        toast(String(e), "err");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "فحص التحديثات";
+      }
+    });
+  }
+  if ($("btn-open-update")) {
+    $("btn-open-update").addEventListener("click", () => {
+      if (pendingUpdateUrl) {
+        invoke("open_external_url", { url: pendingUpdateUrl }).catch((e) => toast(String(e), "err"));
+      }
+    });
+  }
+
+  // ===== Diagnostic Error Log =====
+  let cachedDiagLogs = [];
+  async function loadDiagLogs() {
+    if (!hasTauri || !$("diag-log-box")) return;
+    try {
+      const logs = await invoke("get_diag_logs");
+      cachedDiagLogs = Array.isArray(logs) ? logs : [];
+      if (cachedDiagLogs.length === 0) {
+        $("diag-log-box").dir = "rtl";
+        $("diag-log-box").textContent = "لا توجد أخطاء مسجّلة.";
+      } else {
+        $("diag-log-box").dir = "ltr";
+        $("diag-log-box").textContent = cachedDiagLogs
+          .map((e) => `[${new Date(e.timestamp_ms).toLocaleTimeString()}] [${e.module}] ${e.message}`)
+          .join("\n");
+      }
+    } catch (_) {}
+  }
+
+  if ($("btn-diag-refresh")) $("btn-diag-refresh").addEventListener("click", loadDiagLogs);
+  if ($("btn-diag-copy-last")) {
+    $("btn-diag-copy-last").addEventListener("click", async () => {
+      await loadDiagLogs();
+      if (cachedDiagLogs.length === 0) return toast("لا توجد أخطاء للنسخ", "info");
+      const last = cachedDiagLogs[0];
+      const txt = `[${last.module}] ${last.message}`;
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast("تم نسخ آخر خطأ بأمان", "ok");
+      } catch (_) {
+        toast("تعذّر الوصول للحافظة", "err");
+      }
+    });
+  }
+  if ($("btn-diag-clear")) {
+    $("btn-diag-clear").addEventListener("click", async () => {
+      await invoke("clear_diag_logs").catch(() => {});
+      cachedDiagLogs = [];
+      $("diag-log-box").dir = "rtl";
+      $("diag-log-box").textContent = "لا توجد أخطاء مسجّلة.";
+      toast("تم مسح السجل التشخيصي", "ok");
     });
   }
 
@@ -1810,6 +2045,40 @@
         try {
           ctxToggle.checked = Boolean(await invoke("get_context_menu_status"));
         } catch (_) {}
+      }
+      if (bubbleToggle) {
+        try {
+          bubbleToggle.checked = Boolean(await invoke("get_drop_bubble_status"));
+        } catch (_) {}
+      }
+      // Listen for drops from Floating Drop Bubble
+      if (window.__TAURI__?.event?.listen) {
+        window.__TAURI__.event.listen("rustdrop://bubble-drop", (event) => {
+          const p = event?.payload;
+          if (!p || !p.payload) return;
+          const val = String(p.payload).trim();
+          if (p.is_file) {
+            if (val.toLowerCase().endsWith(".torrent")) {
+              switchView("torrent");
+              trInput.value = val;
+              $("btn-clear-torrent").hidden = false;
+              inspectTorrent(val);
+            } else {
+              switchView("converter");
+              loadFileIntoConverter(val);
+            }
+          } else if (/^magnet:\?/i.test(val)) {
+            switchView("torrent");
+            trInput.value = val;
+            $("btn-clear-torrent").hidden = false;
+            inspectTorrent(val);
+          } else {
+            switchView("home");
+            urlInput.value = val;
+            updateClearBtn();
+            analyzeUrl(val);
+          }
+        }).catch(() => {});
       }
       await refreshDesktopInfo();
       await pollTasks();
