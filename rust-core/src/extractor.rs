@@ -1,7 +1,9 @@
+use crate::captions;
 use crate::clients::{self, ClientProfile};
 use crate::error::RustDropError;
 use crate::hls;
 use crate::models::{FormatOption, PlaylistInfo, PlaylistItem, ResolveOptions, ResolveResult, VideoInfo};
+use crate::platforms;
 use crate::session::{api_client, build_cookie_header, generate_cpn, get_visitor_data, stream_client};
 use crate::url_parser::{parse_target, ParsedTarget};
 use once_cell::sync::Lazy;
@@ -97,14 +99,12 @@ pub async fn resolve_any(
             let info = resolve_youtube_playlist(&playlist_id, options).await?;
             Ok(ResolveResult::Playlist(info))
         }
-        ParsedTarget::DirectMedia(url) => {
-            let info = resolve_direct_media(&url).await?;
-            Ok(ResolveResult::Video(info))
-        }
-        ParsedTarget::WebPage(url) => {
-            let info = resolve_webpage_media(&url).await?;
-            Ok(ResolveResult::Video(info))
-        }
+        ParsedTarget::Facebook(url) => Ok(ResolveResult::Video(platforms::resolve_facebook(&url).await?)),
+        ParsedTarget::TikTok(url) => Ok(ResolveResult::Video(platforms::resolve_tiktok(&url).await?)),
+        ParsedTarget::Instagram(url) => Ok(ResolveResult::Video(platforms::resolve_instagram(&url).await?)),
+        ParsedTarget::XTwitter(url) => Ok(ResolveResult::Video(platforms::resolve_x_twitter(&url).await?)),
+        ParsedTarget::DirectMedia(url) => Ok(ResolveResult::Video(resolve_direct_media(&url).await?)),
+        ParsedTarget::WebPage(url) => Ok(ResolveResult::Video(resolve_webpage_media(&url).await?)),
     }
 }
 
@@ -120,7 +120,8 @@ pub async fn resolve_youtube_video(
     let mut cached_meta: Option<(String, String, u64, String, u64)> = None;
 
     for profile in &clients {
-        match fetch_player_json(video_id, profile, options, visitor_data.as_deref()).await {
+        let (eff_version, eff_ua) = clients::effective_version_and_ua(profile);
+        match fetch_player_json(video_id, profile, &eff_version, &eff_ua, options, visitor_data.as_deref()).await {
             Ok(json) => {
                 let status = json
                     .pointer("/playabilityStatus/status")
@@ -144,7 +145,6 @@ pub async fn resolve_youtube_video(
                     continue;
                 }
 
-                // Verify videoId matches what we requested when present
                 if let Some(returned_id) = json.pointer("/videoDetails/videoId").and_then(|v| v.as_str()) {
                     if returned_id != video_id {
                         errors.push(format!("{}: mismatched videoId", profile.key));
@@ -170,6 +170,8 @@ pub async fn resolve_youtube_video(
                             )
                         });
 
+                let captions_list = captions::extract_caption_tracks(&json);
+
                 let streaming = match json.get("streamingData") {
                     Some(s) => s,
                     None => {
@@ -186,18 +188,18 @@ pub async fn resolve_youtube_video(
                 let (mut video_formats, mut audio_formats) = parse_and_pair_formats(
                     streaming,
                     profile,
+                    &eff_ua,
                     duration_seconds,
                     hls_manifest_url.as_deref(),
                 );
 
-                // Anti-403 live probe (only checks 1 byte via Range: bytes=0-1).
-                // Follows ythx 2026 strategy: direct media -> same-client HLS -> next client!
+                // Anti-403 live probe (direct -> same-client HLS -> next client)
                 let mut direct_ok = false;
                 if let Some(probe_fmt) = video_formats
                     .first()
                     .or_else(|| audio_formats.first())
                 {
-                    match probe_stream_url(&probe_fmt.video_url, profile.user_agent).await {
+                    match probe_stream_url(&probe_fmt.video_url, &eff_ua).await {
                         ProbeOutcome::Ok | ProbeOutcome::NetworkUncertain => {
                             direct_ok = true;
                         }
@@ -209,13 +211,12 @@ pub async fn resolve_youtube_video(
                     }
                 }
 
-                // Fallback level 2: same-client HLS manifest!
                 if (!direct_ok || (video_formats.is_empty() && audio_formats.is_empty()))
                     && hls_manifest_url.is_some()
                 {
                     let hls_url = hls_manifest_url.as_ref().unwrap();
                     if let Ok((hv, ha)) =
-                        build_hls_formats(hls_url, profile, duration_seconds).await
+                        build_hls_formats(hls_url, profile, &eff_ua, duration_seconds).await
                     {
                         if !hv.is_empty() || !ha.is_empty() {
                             video_formats = hv;
@@ -226,6 +227,7 @@ pub async fn resolve_youtube_video(
                 }
 
                 if direct_ok && (!video_formats.is_empty() || !audio_formats.is_empty()) {
+                    let best_thumb = format!("https://i.ytimg.com/vi/{video_id}/maxresdefault.jpg");
                     return Ok(VideoInfo {
                         video_id: video_id.to_string(),
                         source_url: format!("https://www.youtube.com/watch?v={video_id}"),
@@ -233,11 +235,14 @@ pub async fn resolve_youtube_video(
                         author,
                         duration_seconds,
                         thumbnail_url,
+                        best_thumbnail_url: best_thumb,
                         view_count,
                         client_used: profile.key.to_string(),
-                        user_agent: profile.user_agent.to_string(),
+                        user_agent: eff_ua,
                         video_formats,
                         audio_formats,
+                        captions: captions_list,
+                        platform: "YouTube".into(),
                         is_live,
                     });
                 }
@@ -261,7 +266,6 @@ pub async fn resolve_youtube_video(
     }))
 }
 
-/// Re-resolve a single stream URL (matching `itag` when possible) after HTTP 401/403/410 expiry.
 pub async fn refresh_format_urls(
     video_id: &str,
     target_video_itag: i32,
@@ -329,24 +333,32 @@ async fn probe_stream_url(url: &str, user_agent: &str) -> ProbeOutcome {
 async fn fetch_player_json(
     video_id: &str,
     profile: &ClientProfile,
+    eff_version: &str,
+    eff_ua: &str,
     options: &ResolveOptions,
     visitor_data: Option<&str>,
 ) -> Result<Value, RustDropError> {
     let cpn = generate_cpn();
+    let mut ctx = profile.build_context(&options.hl, &options.gl, visitor_data);
+    if let Some(client_obj) = ctx.get_mut("client").and_then(|c| c.as_object_mut()) {
+        client_obj.insert("clientVersion".into(), json!(eff_version));
+        client_obj.insert("userAgent".into(), json!(eff_ua));
+    }
+
     let payload = json!({
         "videoId": video_id,
         "cpn": cpn,
         "contentCheckOk": true,
         "racyCheckOk": true,
-        "context": profile.build_context(&options.hl, &options.gl, visitor_data),
+        "context": ctx,
     });
 
     let mut req = api_client()
         .post(profile.player_endpoint())
         .header("Content-Type", "application/json")
-        .header("User-Agent", profile.user_agent)
+        .header("User-Agent", eff_ua)
         .header("X-YouTube-Client-Name", profile.client_id)
-        .header("X-YouTube-Client-Version", profile.client_version)
+        .header("X-YouTube-Client-Version", eff_version)
         .header("Origin", format!("https://{}", profile.host))
         .header("Referer", format!("https://{}/watch?v={video_id}", profile.host))
         .header("Cookie", build_cookie_header(options.cookies.as_deref()));
@@ -402,9 +414,7 @@ fn extract_metadata(json: &Value, video_id: &str) -> Option<(String, String, u64
         .and_then(|v| v.as_array())
         .and_then(|arr| {
             arr.iter()
-                .max_by_key(|t| {
-                    t.get("width").and_then(|w| w.as_u64()).unwrap_or(0)
-                })
+                .max_by_key(|t| t.get("width").and_then(|w| w.as_u64()).unwrap_or(0))
                 .and_then(|t| t.get("url").and_then(|u| u.as_str()))
         })
         .map(str::to_string)
@@ -414,7 +424,6 @@ fn extract_metadata(json: &Value, video_id: &str) -> Option<(String, String, u64
 }
 
 fn parse_raw_format(obj: &Value, duration_seconds: u64) -> Option<RawFormat> {
-    // Only take direct playable URLs (ciphered web formats skipped cleanly)
     let url = obj.get("url").and_then(|v| v.as_str())?.to_string();
     if url.is_empty() {
         return None;
@@ -472,12 +481,8 @@ fn parse_raw_format(obj: &Value, duration_seconds: u64) -> Option<RawFormat> {
         .unwrap_or("")
         .to_string();
 
-    // Detect original audio track vs AI-dubbed track (lib_YTPYP algorithm)
     let is_drc = audio_quality.contains("DRC")
-        || obj
-            .get("isDrc")
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false);
+        || obj.get("isDrc").and_then(|v| v.as_bool()).unwrap_or(false);
 
     let is_original_audio = match obj.get("audioTrack") {
         Some(track) => {
@@ -516,12 +521,7 @@ fn parse_raw_format(obj: &Value, duration_seconds: u64) -> Option<RawFormat> {
 }
 
 fn split_mime_type(mime: &str) -> (String, String) {
-    let base = mime
-        .split(';')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_lowercase();
+    let base = mime.split(';').next().unwrap_or("").trim().to_lowercase();
     let codecs = mime
         .split("codecs=")
         .nth(1)
@@ -533,6 +533,7 @@ fn split_mime_type(mime: &str) -> (String, String) {
 fn parse_and_pair_formats(
     streaming: &Value,
     profile: &ClientProfile,
+    eff_ua: &str,
     duration_seconds: u64,
     hls_manifest_url: Option<&str>,
 ) -> (Vec<FormatOption>, Vec<FormatOption>) {
@@ -556,7 +557,6 @@ fn parse_and_pair_formats(
         })
         .unwrap_or_default();
 
-    // Rank audio streams: original > non-DRC > AAC (for MP4 muxing) > bitrate
     let mut audio_candidates: Vec<RawFormat> = adaptive_raw
         .iter()
         .filter(|f| f.is_audio && !f.is_video)
@@ -577,12 +577,9 @@ fn parse_and_pair_formats(
     let best_webm_audio = audio_candidates.iter().find(|f| f.is_webm()).cloned();
     let best_any_audio = audio_candidates.first().cloned();
 
-    // Build deduplicated video format options grouped by height
     let mut by_height: BTreeMap<u32, FormatOption> = BTreeMap::new();
 
-    // Adaptive video tracks (high quality: 2160p, 1440p, 1080p, 720p, 480p, 360p, 240p, 144p)
     for vf in adaptive_raw.iter().filter(|f| f.is_video && f.height > 0) {
-        // Pair matching container audio for lossless MediaMuxer merging
         let paired_audio = if vf.is_mp4() {
             best_aac_audio.as_ref().or(best_any_audio.as_ref())
         } else {
@@ -638,18 +635,18 @@ fn parse_and_pair_formats(
                     content_length: vf.content_length,
                     audio_content_length: audio_len,
                     total_size: vf.content_length + audio_len,
-                    user_agent: profile.user_agent.to_string(),
+                    user_agent: eff_ua.to_string(),
                     client_name: profile.key.to_string(),
                     hls_manifest_url: hls_manifest_url.map(str::to_string),
                     needs_muxing: needs_mux,
-                    headers: vec![("User-Agent".into(), profile.user_agent.into())],
+                    headers: vec![("User-Agent".into(), eff_ua.to_string())],
+                    transcode_to: None,
+                    target_bitrate: None,
                 },
             );
         }
     }
 
-    // Add progressive muxed formats (e.g., itag 18 360p / itag 22 720p) if no adaptive track exists at that height
-    // OR prefer them at 360p so quick direct downloads need zero muxing!
     for mf in muxed_raw.iter().filter(|f| f.is_video && f.height > 0) {
         let replace = !by_height.contains_key(&mf.height) || mf.height <= 360;
         if replace {
@@ -678,11 +675,13 @@ fn parse_and_pair_formats(
                     content_length: mf.content_length,
                     audio_content_length: 0,
                     total_size: mf.content_length,
-                    user_agent: profile.user_agent.to_string(),
+                    user_agent: eff_ua.to_string(),
                     client_name: profile.key.to_string(),
                     hls_manifest_url: hls_manifest_url.map(str::to_string),
                     needs_muxing: false,
-                    headers: vec![("User-Agent".into(), profile.user_agent.into())],
+                    headers: vec![("User-Agent".into(), eff_ua.to_string())],
+                    transcode_to: None,
+                    target_bitrate: None,
                 },
             );
         }
@@ -691,54 +690,155 @@ fn parse_and_pair_formats(
     let mut video_formats: Vec<FormatOption> = by_height.into_values().collect();
     video_formats.sort_by(|a, b| b.height.cmp(&a.height));
 
-    // Build deduplicated audio-only formats (keep original language, non-DRC, crisp bitrate tiers)
-    let mut seen_audio = Vec::<(String, u64)>::new();
+    // Build rich Audio options: Real MP3 (with ID3 + cover art), OGG Opus, M4A native, WAV!
     let mut audio_formats = Vec::new();
-    for af in audio_candidates {
-        let ext = af.ext().to_string();
-        let kbps = (af.bitrate / 1000).max(1);
-        let bucket = (ext.clone(), (kbps / 16) * 16);
-        if seen_audio.contains(&bucket) {
-            continue;
+
+    if let Some(aac) = best_aac_audio.as_ref() {
+        // Real MP3 320 / 192 / 128 kbps (decoded via symphonia, encoded via LAME + ID3v2.3 cover art)
+        for kbps in [320u32, 192, 128] {
+            let est = if duration_seconds > 0 {
+                (kbps as u64 * 1000 * duration_seconds) / 8
+            } else {
+                aac.content_length
+            };
+            audio_formats.push(FormatOption {
+                id: format!("{}_mp3_{}_{}", profile.key, kbps, aac.itag),
+                label: format!("MP3 • {kbps} kbps"),
+                sub_label: "مع صورة الغلاف ID3".to_string(),
+                ext: "mp3".to_string(),
+                protocol: "https".to_string(),
+                is_audio_only: true,
+                is_muxed: true,
+                itag: aac.itag,
+                height: 0,
+                fps: 0,
+                bitrate: (kbps as u64) * 1000,
+                audio_bitrate: (kbps as u64) * 1000,
+                mime_type: "audio/mpeg".to_string(),
+                video_url: aac.url.clone(),
+                audio_url: None,
+                audio_itag: None,
+                audio_ext: None,
+                audio_mime_type: None,
+                content_length: aac.content_length,
+                audio_content_length: 0,
+                total_size: est,
+                user_agent: eff_ua.to_string(),
+                client_name: profile.key.to_string(),
+                hls_manifest_url: hls_manifest_url.map(str::to_string),
+                needs_muxing: false,
+                headers: vec![("User-Agent".into(), eff_ua.to_string())],
+                transcode_to: Some("mp3".to_string()),
+                target_bitrate: Some(kbps),
+            });
         }
-        seen_audio.push(bucket);
-        let label = format!("{} • {} kbps", ext.to_uppercase(), kbps);
-        let sub_label = if ext == "m4a" {
-            "AAC صوت أصلي".to_string()
-        } else {
-            "Opus عالي النقاء".to_string()
-        };
+
+        // Lossless native M4A (AAC)
+        let aac_kbps = (aac.bitrate / 1000).max(128);
         audio_formats.push(FormatOption {
-            id: format!("{}_aud_{}", profile.key, af.itag),
-            label,
-            sub_label,
-            ext: ext.clone(),
+            id: format!("{}_m4a_{}", profile.key, aac.itag),
+            label: format!("M4A • {aac_kbps} kbps"),
+            sub_label: "AAC أصلي سريع".to_string(),
+            ext: "m4a".to_string(),
             protocol: "https".to_string(),
             is_audio_only: true,
             is_muxed: true,
-            itag: af.itag,
+            itag: aac.itag,
             height: 0,
             fps: 0,
-            bitrate: af.bitrate,
-            audio_bitrate: af.bitrate,
-            mime_type: af.mime_type.clone(),
-            video_url: af.url,
+            bitrate: aac.bitrate,
+            audio_bitrate: aac.bitrate,
+            mime_type: aac.mime_type.clone(),
+            video_url: aac.url.clone(),
             audio_url: None,
             audio_itag: None,
             audio_ext: None,
             audio_mime_type: None,
-            content_length: af.content_length,
+            content_length: aac.content_length,
             audio_content_length: 0,
-            total_size: af.content_length,
-            user_agent: profile.user_agent.to_string(),
+            total_size: aac.content_length,
+            user_agent: eff_ua.to_string(),
             client_name: profile.key.to_string(),
             hls_manifest_url: hls_manifest_url.map(str::to_string),
             needs_muxing: false,
-            headers: vec![("User-Agent".into(), profile.user_agent.into())],
+            headers: vec![("User-Agent".into(), eff_ua.to_string())],
+            transcode_to: None,
+            target_bitrate: None,
         });
-        if audio_formats.len() >= 5 {
-            break;
-        }
+    }
+
+    // Lossless OGG (Opus) when YouTube provides WebM/Opus (`itag 251/250/249`)
+    if let Some(opus_src) = best_webm_audio.as_ref() {
+        let kbps = (opus_src.bitrate / 1000).max(96);
+        audio_formats.push(FormatOption {
+            id: format!("{}_ogg_{}", profile.key, opus_src.itag),
+            label: format!("OGG • Opus {kbps} kbps"),
+            sub_label: "بدون إعادة ترميز".to_string(),
+            ext: "ogg".to_string(),
+            protocol: "https".to_string(),
+            is_audio_only: true,
+            is_muxed: true,
+            itag: opus_src.itag,
+            height: 0,
+            fps: 0,
+            bitrate: opus_src.bitrate,
+            audio_bitrate: opus_src.bitrate,
+            mime_type: "audio/ogg".to_string(),
+            video_url: opus_src.url.clone(),
+            audio_url: None,
+            audio_itag: None,
+            audio_ext: None,
+            audio_mime_type: None,
+            content_length: opus_src.content_length,
+            audio_content_length: 0,
+            total_size: opus_src.content_length,
+            user_agent: eff_ua.to_string(),
+            client_name: profile.key.to_string(),
+            hls_manifest_url: hls_manifest_url.map(str::to_string),
+            needs_muxing: false,
+            headers: vec![("User-Agent".into(), eff_ua.to_string())],
+            transcode_to: Some("ogg".to_string()),
+            target_bitrate: None,
+        });
+    }
+
+    // Uncompressed WAV option (for editing/DAW)
+    if let Some(aac) = best_aac_audio.as_ref() {
+        let est_wav = if duration_seconds > 0 {
+            duration_seconds * 44_100 * 4
+        } else {
+            aac.content_length * 8
+        };
+        audio_formats.push(FormatOption {
+            id: format!("{}_wav_{}", profile.key, aac.itag),
+            label: "WAV • PCM".to_string(),
+            sub_label: "جودة استوديو غير مضغوطة".to_string(),
+            ext: "wav".to_string(),
+            protocol: "https".to_string(),
+            is_audio_only: true,
+            is_muxed: true,
+            itag: aac.itag,
+            height: 0,
+            fps: 0,
+            bitrate: 1_411_200,
+            audio_bitrate: 1_411_200,
+            mime_type: "audio/wav".to_string(),
+            video_url: aac.url.clone(),
+            audio_url: None,
+            audio_itag: None,
+            audio_ext: None,
+            audio_mime_type: None,
+            content_length: aac.content_length,
+            audio_content_length: 0,
+            total_size: est_wav,
+            user_agent: eff_ua.to_string(),
+            client_name: profile.key.to_string(),
+            hls_manifest_url: hls_manifest_url.map(str::to_string),
+            needs_muxing: false,
+            headers: vec![("User-Agent".into(), eff_ua.to_string())],
+            transcode_to: Some("wav".to_string()),
+            target_bitrate: None,
+        });
     }
 
     (video_formats, audio_formats)
@@ -747,9 +847,10 @@ fn parse_and_pair_formats(
 async fn build_hls_formats(
     master_url: &str,
     profile: &ClientProfile,
+    eff_ua: &str,
     duration_seconds: u64,
 ) -> Result<(Vec<FormatOption>, Vec<FormatOption>), RustDropError> {
-    let text = hls::fetch_text(master_url, profile.user_agent).await?;
+    let text = hls::fetch_text(master_url, eff_ua).await?;
     let master = hls::parse_master_playlist(master_url, &text);
     let mut video_formats = Vec::new();
     let mut seen_heights = Vec::new();
@@ -795,11 +896,13 @@ async fn build_hls_formats(
             content_length: est_size,
             audio_content_length: 0,
             total_size: est_size,
-            user_agent: profile.user_agent.to_string(),
+            user_agent: eff_ua.to_string(),
             client_name: profile.key.to_string(),
             hls_manifest_url: Some(master_url.to_string()),
             needs_muxing: audio_match.is_some(),
-            headers: vec![("User-Agent".into(), profile.user_agent.into())],
+            headers: vec![("User-Agent".into(), eff_ua.to_string())],
+            transcode_to: None,
+            target_bitrate: None,
         });
     }
 
@@ -833,11 +936,13 @@ async fn build_hls_formats(
             content_length: est,
             audio_content_length: 0,
             total_size: est,
-            user_agent: profile.user_agent.to_string(),
+            user_agent: eff_ua.to_string(),
             client_name: profile.key.to_string(),
             hls_manifest_url: Some(master_url.to_string()),
             needs_muxing: false,
-            headers: vec![("User-Agent".into(), profile.user_agent.into())],
+            headers: vec![("User-Agent".into(), eff_ua.to_string())],
+            transcode_to: None,
+            target_bitrate: None,
         });
     }
 
@@ -1020,7 +1125,7 @@ async fn resolve_direct_media(url: &str) -> Result<VideoInfo, RustDropError> {
         };
         if let Ok(text) = hls::fetch_text(url, ua).await {
             if hls::is_master_playlist(&text) {
-                if let Ok((vf, af)) = build_hls_formats(url, &profile, 0).await {
+                if let Ok((vf, af)) = build_hls_formats(url, &profile, ua, 0).await {
                     if !vf.is_empty() || !af.is_empty() {
                         return Ok(VideoInfo {
                             video_id: "direct_hls".into(),
@@ -1029,11 +1134,14 @@ async fn resolve_direct_media(url: &str) -> Result<VideoInfo, RustDropError> {
                             author: "بث مباشر HLS".into(),
                             duration_seconds: 0,
                             thumbnail_url: String::new(),
+                            best_thumbnail_url: String::new(),
                             view_count: 0,
                             client_used: "direct_hls".into(),
                             user_agent: ua.into(),
                             video_formats: vf,
                             audio_formats: af,
+                            captions: vec![],
+                            platform: "HLS".into(),
                             is_live: false,
                         });
                     }
@@ -1073,6 +1181,8 @@ async fn resolve_direct_media(url: &str) -> Result<VideoInfo, RustDropError> {
         hls_manifest_url: if is_hls { Some(url.to_string()) } else { None },
         needs_muxing: false,
         headers: vec![("User-Agent".into(), ua.into())],
+        transcode_to: None,
+        target_bitrate: None,
     };
 
     Ok(VideoInfo {
@@ -1082,22 +1192,21 @@ async fn resolve_direct_media(url: &str) -> Result<VideoInfo, RustDropError> {
         author: "رابط مباشر".into(),
         duration_seconds: 0,
         thumbnail_url: String::new(),
+        best_thumbnail_url: String::new(),
         view_count: 0,
         client_used: "direct".into(),
         user_agent: ua.into(),
         video_formats: if is_audio { vec![] } else { vec![fmt.clone()] },
         audio_formats: if is_audio { vec![fmt] } else { vec![] },
+        captions: vec![],
+        platform: "Direct".into(),
         is_live: false,
     })
 }
 
 async fn resolve_webpage_media(url: &str) -> Result<VideoInfo, RustDropError> {
     let ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Mobile Safari/537.36";
-    let resp = api_client()
-        .get(url)
-        .header("User-Agent", ua)
-        .send()
-        .await?;
+    let resp = api_client().get(url).header("User-Agent", ua).send().await?;
     if !resp.status().is_success() {
         return Err(RustDropError::HttpStatus(
             resp.status().as_u16(),
@@ -1121,7 +1230,9 @@ async fn resolve_webpage_media(url: &str) -> Result<VideoInfo, RustDropError> {
         info.title = t.as_str().trim().to_string();
     }
     if let Some(img) = OG_IMAGE_RE.captures(&html).and_then(|c| c.get(1)) {
-        info.thumbnail_url = img.as_str().replace("&amp;", "&");
+        let thumb = img.as_str().replace("&amp;", "&");
+        info.thumbnail_url = thumb.clone();
+        info.best_thumbnail_url = thumb;
     }
     info.source_url = url.to_string();
     Ok(info)

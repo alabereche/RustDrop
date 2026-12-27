@@ -171,7 +171,20 @@ pub fn default_client_chain() -> Vec<ClientProfile> {
 }
 
 pub fn ordered_clients(preferred: Option<&str>, exclude_keys: &[String]) -> Vec<ClientProfile> {
+    // Store owned overrides cleanly via leaked/static cache isn't needed if ClientProfile stays simple:
+    // we apply overrides directly in extractor.rs via resolve_effective_client().
     let mut clients = default_client_chain();
+    clients.retain(|c| {
+        crate::remote_config::get_override(c.key)
+            .map(|(_, o)| o.enabled)
+            .unwrap_or(true)
+    });
+    clients.sort_by_key(|c| {
+        crate::remote_config::get_override(c.key)
+            .map(|(ord, _)| ord)
+            .unwrap_or(100)
+    });
+
     if let Some(pref) = preferred {
         let p = pref.trim().to_lowercase();
         if !p.is_empty() && p != "auto" {
@@ -185,6 +198,16 @@ pub fn ordered_clients(preferred: Option<&str>, exclude_keys: &[String]) -> Vec<
         .into_iter()
         .filter(|c| !exclude_keys.iter().any(|x| x.eq_ignore_ascii_case(c.key)))
         .collect()
+}
+
+pub fn effective_version_and_ua(profile: &ClientProfile) -> (String, String) {
+    if let Some((_, ov)) = crate::remote_config::get_override(profile.key) {
+        let ver = ov.client_version.unwrap_or_else(|| profile.client_version.to_string());
+        let ua = ov.user_agent.unwrap_or_else(|| profile.user_agent.to_string());
+        (ver, ua)
+    } else {
+        (profile.client_version.to_string(), profile.user_agent.to_string())
+    }
 }
 
 pub fn find_client(name_or_key: &str) -> Option<ClientProfile> {

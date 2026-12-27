@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.rustdrop.app.MainActivity
-import com.rustdrop.app.R
 import com.rustdrop.app.RustBridge
 import com.rustdrop.app.RustDropApp
 import com.rustdrop.app.data.ApiResponse
@@ -70,21 +69,16 @@ class DownloadService : Service() {
     }
 
     private fun startDownloadTask(req: DownloadRequest, initialItem: DownloadItem) {
-        DownloadHistoryStore.upsert(initialItem.copy(status = DownloadStatus.DOWNLOADING, error = null))
+        DownloadHistoryStore.upsert(
+            initialItem.copy(status = DownloadStatus.DOWNLOADING, error = null, waitingForWifi = false)
+        )
 
-        // Start foreground immediately to satisfy Android 12+/14+ requirements
         val initialNotification = buildNotification(initialItem, "جاري بدء التحميل...", 0, true)
+        val notifId = NOTIFICATION_BASE_ID + (req.taskId.hashCode() and 0x7FFF)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIFICATION_BASE_ID + (req.taskId.hashCode() and 0x7FFF),
-                initialNotification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
+            startForeground(notifId, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
-            startForeground(
-                NOTIFICATION_BASE_ID + (req.taskId.hashCode() and 0x7FFF),
-                initialNotification
-            )
+            startForeground(notifId, initialNotification)
         }
 
         activeJobs[req.taskId]?.cancel()
@@ -105,7 +99,6 @@ class DownloadService : Service() {
                 return@launch
             }
 
-            val notifId = NOTIFICATION_BASE_ID + (req.taskId.hashCode() and 0x7FFF)
             var lastNotifTime = 0L
 
             while (true) {
@@ -212,7 +205,11 @@ class DownloadService : Service() {
             return
         }
 
-        val finalLocalFile: File
+        val safeBase = Formatters.sanitizeFileName(req.fileName)
+        var finalLocalFile: File = videoFile
+        var finalExt = snap.finalExt
+
+        // 1) Adaptive Video + Audio lossless merge
         if (snap.needsMuxing && audioFile != null && audioFile.exists()) {
             DownloadHistoryStore.updateById(req.taskId) {
                 it.copy(status = DownloadStatus.MUXING, progress = 0.99f, speedBps = 0L)
@@ -221,34 +218,104 @@ class DownloadService : Service() {
                 notifId,
                 buildNotification(initialItem, "جاري دمج الصوت والفيديو...", 99, true)
             )
-            val muxedTarget = File(req.outputDir, "${Formatters.sanitizeFileName(req.fileName)}.${snap.finalExt}")
+            val muxedTarget = File(req.outputDir, "$safeBase.$finalExt")
             val muxOk = MediaMuxerHelper.muxVideoAndAudio(
                 videoPath = videoFile.absolutePath,
                 audioPath = audioFile.absolutePath,
                 outputPath = muxedTarget.absolutePath,
-                ext = snap.finalExt
+                ext = finalExt
             )
             if (muxOk) {
                 videoFile.delete()
                 audioFile.delete()
                 finalLocalFile = muxedTarget
             } else {
-                // Keep video track rather than losing user's downloaded data
                 audioFile.delete()
                 finalLocalFile = videoFile
             }
-        } else {
-            finalLocalFile = videoFile
+        }
+
+        // 2) Smart Clip / Trim (lossless MediaExtractor + MediaMuxer before optional MP3 transcode)
+        val hasClip = (initialItem.clipStartSec != null && initialItem.clipStartSec > 0L) ||
+            (initialItem.clipEndSec != null && initialItem.clipEndSec > 0L)
+        if (hasClip && req.format.transcodeTo != "ogg") {
+            DownloadHistoryStore.updateById(req.taskId) {
+                it.copy(status = DownloadStatus.MUXING, progress = 0.99f, speedBps = 0L)
+            }
+            notificationManager.notify(
+                notifId,
+                buildNotification(initialItem, "جاري قص المقطع...", 99, true)
+            )
+            val srcExt = finalLocalFile.extension.ifBlank { finalExt }
+            val trimmedTarget = File(req.outputDir, "${safeBase}_clip.$srcExt")
+            val trimOk = MediaMuxerHelper.trimMedia(
+                inputPath = finalLocalFile.absolutePath,
+                outputPath = trimmedTarget.absolutePath,
+                startSec = initialItem.clipStartSec,
+                endSec = initialItem.clipEndSec,
+                ext = srcExt
+            )
+            if (trimOk) {
+                finalLocalFile.delete()
+                finalLocalFile = trimmedTarget
+            }
+        }
+
+        // 3) Real MP3 (with ID3v2.3 Arabic metadata + cover art) / OGG (Opus lossless) / WAV conversion in Rust!
+        val transcodeTarget = req.format.transcodeTo
+        if (!transcodeTarget.isNullOrBlank()) {
+            DownloadHistoryStore.updateById(req.taskId) {
+                it.copy(status = DownloadStatus.MUXING, progress = 0.99f, speedBps = 0L)
+            }
+            val label = when (transcodeTarget) {
+                "mp3" -> "جاري ترميز MP3 ودمج الغلاف..."
+                "ogg" -> "جاري تغليف OGG (Opus)..."
+                "wav" -> "جاري تحويل إلى WAV..."
+                else -> "جاري المعالجة..."
+            }
+            notificationManager.notify(notifId, buildNotification(initialItem, label, 99, true))
+
+            val convertedFile = File(req.outputDir, "$safeBase.$transcodeTarget")
+            val rawConv = RustBridge.nativeConvertAudio(
+                inputPath = finalLocalFile.absolutePath,
+                outputPath = convertedFile.absolutePath,
+                targetFormat = transcodeTarget,
+                bitrateKbps = req.format.targetBitrate ?: 192,
+                title = initialItem.title,
+                artist = initialItem.author,
+                thumbUrl = initialItem.thumbnailUrl
+            )
+            val convOk = runCatching {
+                json.decodeFromString<ApiResponse<String>>(rawConv).ok
+            }.getOrDefault(false)
+
+            if (convOk && convertedFile.exists() && convertedFile.length() > 0L) {
+                finalLocalFile.delete()
+                finalLocalFile = convertedFile
+                finalExt = transcodeTarget
+            } else {
+                // Keep original downloaded M4A/WebM rather than losing user's file
+                finalExt = finalLocalFile.extension.ifBlank { "m4a" }
+            }
         }
 
         val finalSize = finalLocalFile.length()
-        val (publishedPath, mediaUri) = MediaMuxerHelper.publishToDownloads(
-            context = applicationContext,
-            sourceFile = finalLocalFile,
-            displayName = Formatters.sanitizeFileName(req.fileName),
-            ext = snap.finalExt,
-            isAudio = initialItem.isAudioOnly
-        )
+        val (publishedPath, mediaUri) = if (initialItem.inVault) {
+            MediaMuxerHelper.saveToPrivateVault(
+                context = applicationContext,
+                sourceFile = finalLocalFile,
+                displayName = safeBase,
+                ext = finalExt
+            )
+        } else {
+            MediaMuxerHelper.publishToDownloads(
+                context = applicationContext,
+                sourceFile = finalLocalFile,
+                displayName = safeBase,
+                ext = finalExt,
+                isAudio = initialItem.isAudioOnly
+            )
+        }
 
         DownloadHistoryStore.updateById(req.taskId) {
             it.copy(
@@ -258,6 +325,7 @@ class DownloadService : Service() {
                 totalBytes = finalSize,
                 speedBps = 0L,
                 etaSeconds = 0L,
+                ext = finalExt,
                 outputPath = publishedPath,
                 mediaUri = mediaUri?.toString(),
                 error = null
@@ -266,7 +334,7 @@ class DownloadService : Service() {
 
         val doneNotif = NotificationCompat.Builder(this, RustDropApp.CHANNEL_DOWNLOADS)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(initialItem.title)
+            .setContentTitle(if (initialItem.inVault) "تم الحفظ في الخزنة الخاصة" else initialItem.title)
             .setContentText("اكتمل التحميل • ${Formatters.formatBytes(finalSize)}")
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent())
@@ -301,7 +369,7 @@ class DownloadService : Service() {
         indeterminate: Boolean
     ) = NotificationCompat.Builder(this, RustDropApp.CHANNEL_DOWNLOADS)
         .setSmallIcon(android.R.drawable.stat_sys_download)
-        .setContentTitle(item.title)
+        .setContentTitle(if (item.inVault) "تحميل خاص (الخزنة)" else item.title)
         .setContentText(text)
         .setProgress(100, progress, indeterminate)
         .setOngoing(true)

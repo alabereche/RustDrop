@@ -1,8 +1,8 @@
 [package]
 name = "rustdrop_core"
-version = "1.0.0"
+version = "1.2.0"
 edition = "2021"
-description = "Pure Rust YouTube & direct media extraction and high-speed chunked download engine for Android"
+description = "Pure Rust YouTube & multi-platform extraction, chunked download, MP3/OGG/ID3 audio, and caption engine for Android"
 
 [lib]
 name = "rustdrop_core"
@@ -20,6 +20,8 @@ futures-util = "0.3"
 rand = "0.8"
 once_cell = "1.20"
 percent-encoding = "2.3"
+symphonia = { version = "0.5.4", default-features = false, features = ["aac", "isomp4", "mp3", "pcm", "wav"] }
+mp3lame-encoder = "0.2.2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

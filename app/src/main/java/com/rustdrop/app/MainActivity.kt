@@ -5,28 +5,33 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Scaffold
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import com.rustdrop.app.data.DownloadStatus
 import com.rustdrop.app.ui.MainViewModel
 import com.rustdrop.app.ui.NavTab
+import com.rustdrop.app.ui.components.GlassAmbientBackdrop
+import com.rustdrop.app.ui.components.MiniPlayerBar
 import com.rustdrop.app.ui.components.PlaylistPickerSheet
 import com.rustdrop.app.ui.components.QualityPickerSheet
 import com.rustdrop.app.ui.components.RustDropBottomBar
@@ -36,7 +41,7 @@ import com.rustdrop.app.ui.screens.SettingsScreen
 import com.rustdrop.app.ui.theme.LocalRustDropPalette
 import com.rustdrop.app.ui.theme.RustDropTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private val notificationPermission = registerForActivityResult(
@@ -56,11 +61,16 @@ class MainActivity : ComponentActivity() {
             val settings by viewModel.settings.collectAsState()
             val selectedTab by viewModel.selectedTab.collectAsState()
             val urlInput by viewModel.urlInput.collectAsState()
+            val clipboardSuggestion by viewModel.clipboardSuggestion.collectAsState()
             val isAnalyzing by viewModel.isAnalyzing.collectAsState()
             val errorMessage by viewModel.errorMessage.collectAsState()
             val downloads by viewModel.downloads.collectAsState()
             val resolvedVideo by viewModel.resolvedVideo.collectAsState()
             val resolvedPlaylist by viewModel.resolvedPlaylist.collectAsState()
+            val miniPlayer by viewModel.miniPlayer.collectAsState()
+            val vaultUnlocked by viewModel.vaultUnlocked.collectAsState()
+            val configStatus by viewModel.configStatus.collectAsState()
+            val isRefreshingConfig by viewModel.isRefreshingConfig.collectAsState()
 
             LaunchedEffect(Unit) {
                 viewModel.checkAutoPaste()
@@ -86,9 +96,9 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Ambient Apple aurora mesh shining through frosted glass cards & floating tab bar
-                    com.rustdrop.app.ui.components.GlassAmbientBackdrop()
+                    GlassAmbientBackdrop()
 
                     Crossfade(
                         targetState = selectedTab,
@@ -98,17 +108,23 @@ class MainActivity : ComponentActivity() {
                         when (tab) {
                             NavTab.HOME -> HomeScreen(
                                 urlInput = urlInput,
+                                clipboardSuggestion = clipboardSuggestion,
                                 isAnalyzing = isAnalyzing,
                                 errorMessage = errorMessage,
                                 recentDownloads = downloads,
                                 onUrlChange = viewModel::updateUrl,
                                 onPasteClick = viewModel::pasteFromClipboard,
+                                onAcceptClipboard = viewModel::acceptClipboardSuggestion,
+                                onDismissClipboard = viewModel::dismissClipboardSuggestion,
                                 onAnalyzeClick = { viewModel.analyzeUrl() },
                                 onOpenSettings = { viewModel.selectTab(NavTab.SETTINGS) },
                                 onOpenDownload = viewModel::openMedia
                             )
                             NavTab.DOWNLOADS -> DownloadsScreen(
                                 downloads = downloads,
+                                vaultUnlocked = vaultUnlocked,
+                                onUnlockVault = { viewModel.unlockVault(this@MainActivity) },
+                                onLockVault = viewModel::lockVault,
                                 onPause = viewModel::pauseDownload,
                                 onResume = viewModel::resumeDownload,
                                 onCancel = viewModel::cancelDownload,
@@ -119,6 +135,9 @@ class MainActivity : ComponentActivity() {
                             NavTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
                                 engineVersion = viewModel.engineVersion,
+                                configStatus = configStatus,
+                                isRefreshingConfig = isRefreshingConfig,
+                                onRefreshConfig = { viewModel.refreshRemoteConfig(showToast = true) },
                                 onQualityChange = viewModel::updateDefaultQuality,
                                 onConcurrencyChange = viewModel::updateConcurrency,
                                 onAutoPasteChange = viewModel::updateAutoPaste,
@@ -130,20 +149,39 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    // Floating iOS Liquid Glass capsule tab bar hovering cleanly over content
-                    RustDropBottomBar(
-                        selectedTab = selectedTab,
-                        activeCount = activeCount,
-                        onSelect = viewModel::selectTab,
-                        modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                    )
+                    // Stacked floating controls: Liquid Glass Mini Player + Floating Capsule Tab Bar
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .align(Alignment.BottomCenter)
+                    ) {
+                        MiniPlayerBar(
+                            state = miniPlayer,
+                            onTogglePlay = viewModel::toggleMiniPlayer,
+                            onSeekBack = { viewModel.seekMiniPlayerBy(-10_000L) },
+                            onSeekForward = { viewModel.seekMiniPlayerBy(10_000L) },
+                            onClose = viewModel::closeMiniPlayer
+                        )
+                        if (miniPlayer.item != null) {
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        RustDropBottomBar(
+                            selectedTab = selectedTab,
+                            activeCount = activeCount,
+                            onSelect = viewModel::selectTab
+                        )
+                    }
 
                     resolvedVideo?.let { video ->
                         QualityPickerSheet(
                             video = video,
                             defaultQuality = settings.defaultQuality,
                             onDismiss = viewModel::dismissSheet,
-                            onDownload = { fmt -> viewModel.startDownload(video, fmt) }
+                            onDownload = { fmt, start, end, vault ->
+                                viewModel.startDownload(video, fmt, start, end, vault)
+                            },
+                            onDownloadThumbnail = { viewModel.downloadThumbnail(video) },
+                            onDownloadCaption = { track, fmt -> viewModel.downloadCaption(video, track, fmt) }
                         )
                     }
 
@@ -151,7 +189,9 @@ class MainActivity : ComponentActivity() {
                         PlaylistPickerSheet(
                             playlist = playlist,
                             onDismiss = viewModel::dismissSheet,
-                            onPickVideo = viewModel::analyzePlaylistItem
+                            onBatchDownload = { items, asAudio ->
+                                viewModel.startBatchPlaylistDownload(items, asAudio)
+                            }
                         )
                     }
                 }

@@ -148,8 +148,14 @@ async fn run_download(
         preferred_client: None,
     };
 
-    let video_target = if current_format.needs_muxing {
-        format!("{}/{}_{}.video.{}", req.output_dir, safe_name, req.task_id, current_format.ext)
+    let download_ext = match current_format.transcode_to.as_deref() {
+        Some("mp3") | Some("wav") => "m4a",
+        Some("ogg") => "webm",
+        _ => current_format.ext.as_str(),
+    };
+
+    let video_target = if current_format.needs_muxing || current_format.transcode_to.is_some() {
+        format!("{}/{}_{}.src.{}", req.output_dir, safe_name, req.task_id, download_ext)
     } else {
         format!("{}/{}.{}", req.output_dir, safe_name, current_format.ext)
     };

@@ -1,7 +1,6 @@
 package com.rustdrop.app.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +21,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.rustdrop.app.data.DownloadItem
 import com.rustdrop.app.data.DownloadStatus
 import com.rustdrop.app.data.Formatters
+import com.rustdrop.app.ui.components.GradientActionButton
 import com.rustdrop.app.ui.components.VideoThumbBox
 import com.rustdrop.app.ui.components.glassCard
 import com.rustdrop.app.ui.components.neumorphicWell
@@ -57,12 +60,16 @@ import com.rustdrop.app.ui.theme.LocalRustDropPalette
 private enum class DownloadsFilter(val label: String) {
     ALL("الكل"),
     ACTIVE("نشط"),
-    COMPLETED("مكتمل")
+    COMPLETED("مكتمل"),
+    VAULT("الخزنة")
 }
 
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadItem>,
+    vaultUnlocked: Boolean,
+    onUnlockVault: () -> Unit,
+    onLockVault: () -> Unit,
     onPause: (DownloadItem) -> Unit,
     onResume: (DownloadItem) -> Unit,
     onCancel: (DownloadItem) -> Unit,
@@ -74,20 +81,22 @@ fun DownloadsScreen(
     val palette = LocalRustDropPalette.current
     var filter by remember { mutableStateOf(DownloadsFilter.ALL) }
 
-    val activeItems = downloads.filter {
+    val publicDownloads = downloads.filter { !it.inVault }
+    val vaultDownloads = downloads.filter { it.inVault }
+
+    val activeItems = publicDownloads.filter {
         it.status == DownloadStatus.DOWNLOADING ||
             it.status == DownloadStatus.PAUSED ||
             it.status == DownloadStatus.MUXING ||
             it.status == DownloadStatus.FAILED
     }
-    val completedItems = downloads.filter { it.status == DownloadStatus.COMPLETED }
+    val completedItems = publicDownloads.filter { it.status == DownloadStatus.COMPLETED }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        // Minimal Apple glass header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -104,30 +113,43 @@ fun DownloadsScreen(
                     letterSpacing = (-0.3).sp
                 )
             )
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .glassCard(cornerRadius = 21.dp, elevation = 10.dp)
-                    .springClickable(enabled = completedItems.isNotEmpty(), pressedScale = 0.90f, onClick = onClearCompleted),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "مسح المكتملة",
-                    tint = if (completedItems.isNotEmpty()) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
-                    modifier = Modifier.size(20.dp)
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (filter == DownloadsFilter.VAULT && vaultUnlocked) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .glassCard(cornerRadius = 21.dp, elevation = 10.dp)
+                            .springClickable(pressedScale = 0.90f, onClick = onLockVault),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.LockOpen, "قفل الخزنة", tint = palette.accentStart, modifier = Modifier.size(19.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .glassCard(cornerRadius = 21.dp, elevation = 10.dp)
+                        .springClickable(enabled = completedItems.isNotEmpty(), pressedScale = 0.90f, onClick = onClearCompleted),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "مسح المكتملة",
+                        tint = if (completedItems.isNotEmpty()) palette.textPrimary else palette.textMuted.copy(alpha = 0.4f),
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
-        // Tactile neumorphic filter segmented bar
+        // Neumorphic filter segmented bar with Private Vault tab
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp)
                 .neumorphicWell(cornerRadius = 20.dp)
                 .padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             DownloadsFilter.entries.forEach { f ->
                 val selected = filter == f
@@ -139,19 +161,109 @@ fun DownloadsScreen(
                             if (selected) Modifier.glassCard(cornerRadius = 15.dp, elevation = 8.dp, highlighted = true)
                             else Modifier.clip(RoundedCornerShape(15.dp))
                         )
-                        .clickable { filter = f },
+                        .clickable {
+                            filter = f
+                            if (f == DownloadsFilter.VAULT && !vaultUnlocked) {
+                                onUnlockVault()
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = f.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            color = if (selected) palette.textPrimary else palette.textMuted,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (f == DownloadsFilter.VAULT) {
+                            Icon(
+                                imageVector = if (vaultUnlocked) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = if (selected) palette.accentStart else palette.textMuted,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(3.dp))
+                        }
+                        Text(
+                            text = f.label,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (selected) palette.textPrimary else palette.textMuted,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.sp
+                            )
                         )
-                    )
+                    }
                 }
             }
+        }
+
+        if (filter == DownloadsFilter.VAULT) {
+            if (!vaultUnlocked) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(28.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassCard(cornerRadius = 28.dp, elevation = 16.dp)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = palette.accentStart,
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "الخزنة الخاصة مقفلة",
+                            style = MaterialTheme.typography.titleLarge.copy(color = palette.textPrimary)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "الملفات هنا مخفية عن المعرض ومحمية ببصمة الهاتف",
+                            style = MaterialTheme.typography.bodyMedium.copy(color = palette.textMuted)
+                        )
+                        Spacer(Modifier.height(18.dp))
+                        GradientActionButton(
+                            text = "فتح بالبصمة / الرمز",
+                            icon = Icons.Rounded.LockOpen,
+                            onClick = onUnlockVault
+                        )
+                    }
+                }
+            } else if (vaultDownloads.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(32.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .glassCard(cornerRadius = 24.dp, elevation = 10.dp)
+                            .padding(30.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("الخزنة فارغة — فعّل خيار «خزنة» قبل التحميل", color = palette.textMuted)
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 156.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(vaultDownloads, key = { it.id }) { item ->
+                        if (item.status == DownloadStatus.COMPLETED) {
+                            FullCompletedDownloadCard(item, { onOpen(item) }, { onShare(item) })
+                        } else {
+                            ActiveDownloadCard(item, { onPause(item) }, { onResume(item) }, { onCancel(item) })
+                        }
+                    }
+                }
+            }
+            return@Column
         }
 
         val showActive = filter != DownloadsFilter.COMPLETED && activeItems.isNotEmpty()
@@ -180,7 +292,7 @@ fun DownloadsScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 112.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 156.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (showActive) {
@@ -195,12 +307,7 @@ fun DownloadsScreen(
                         )
                     }
                     items(activeItems, key = { it.id }) { item ->
-                        ActiveDownloadCard(
-                            item = item,
-                            onPause = { onPause(item) },
-                            onResume = { onResume(item) },
-                            onCancel = { onCancel(item) }
-                        )
+                        ActiveDownloadCard(item, { onPause(item) }, { onResume(item) }, { onCancel(item) })
                     }
                 }
 
@@ -220,11 +327,7 @@ fun DownloadsScreen(
                         )
                     }
                     items(completedItems, key = { it.id }) { item ->
-                        FullCompletedDownloadCard(
-                            item = item,
-                            onOpen = { onOpen(item) },
-                            onShare = { onShare(item) }
-                        )
+                        FullCompletedDownloadCard(item, { onOpen(item) }, { onShare(item) })
                     }
                 }
             }
@@ -252,14 +355,8 @@ private fun ActiveDownloadCard(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        VideoThumbBox(
-            url = item.thumbnailUrl,
-            width = 86.dp,
-            height = 54.dp
-        )
-
+        VideoThumbBox(url = item.thumbnailUrl, width = 86.dp, height = 54.dp)
         Spacer(Modifier.width(12.dp))
-
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.title,
@@ -274,7 +371,6 @@ private fun ActiveDownloadCard(
 
             Spacer(Modifier.height(8.dp))
 
-            // Recessed soft neumorphic progress channel
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -285,15 +381,8 @@ private fun ActiveDownloadCard(
                     .fillMaxWidth(item.progress.coerceIn(0.02f, 1f))
                     .height(6.dp)
                     .clip(RoundedCornerShape(4.dp))
-
                 if (isDownloading || isMuxing) {
-                    Box(
-                        modifier = fillModifier.background(
-                            Brush.horizontalGradient(
-                                listOf(palette.accentStart, palette.accentEnd)
-                            )
-                        )
-                    )
+                    Box(modifier = fillModifier.background(Brush.horizontalGradient(listOf(palette.accentStart, palette.accentEnd))))
                 } else {
                     Box(modifier = fillModifier.background(palette.textMuted.copy(alpha = 0.6f)))
                 }
@@ -302,15 +391,14 @@ private fun ActiveDownloadCard(
             Spacer(Modifier.height(6.dp))
 
             val meta = when {
-                isMuxing -> "جاري دمج الصوت والفيديو..."
+                isMuxing -> "جاري المعالجة والدمج..."
                 isFailed -> item.error ?: "فشل التحميل — اضغط إعادة المحاولة"
+                item.waitingForWifi -> "بانتظار شبكة Wi-Fi للاستئناف التلقائي"
                 isDownloading -> {
                     val speed = Formatters.formatSpeed(item.speedBps)
                     val sizes = if (item.totalBytes > 0) {
                         "${Formatters.formatBytes(item.downloadedBytes)} / ${Formatters.formatBytes(item.totalBytes)}"
-                    } else {
-                        Formatters.formatBytes(item.downloadedBytes)
-                    }
+                    } else Formatters.formatBytes(item.downloadedBytes)
                     buildString {
                         append("$pct%")
                         if (speed.isNotEmpty()) append(" • $speed")
@@ -322,18 +410,16 @@ private fun ActiveDownloadCard(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (isFailed) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = palette.accentStart,
-                        modifier = Modifier.size(13.dp)
-                    )
+                    Icon(Icons.Rounded.ErrorOutline, null, tint = palette.accentStart, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                } else if (item.waitingForWifi) {
+                    Icon(Icons.Rounded.Wifi, null, tint = palette.accentStart, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(4.dp))
                 }
                 Text(
                     text = meta,
                     style = MaterialTheme.typography.labelSmall.copy(
-                        color = if (isFailed) palette.accentStart else palette.textMuted,
+                        color = if (isFailed || item.waitingForWifi) palette.accentStart else palette.textMuted,
                         fontSize = 11.sp
                     ),
                     maxLines = 1,
@@ -345,11 +431,7 @@ private fun ActiveDownloadCard(
         Spacer(Modifier.width(10.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassIconButton(
-                icon = Icons.Rounded.Close,
-                contentDesc = "إلغاء",
-                onClick = onCancel
-            )
+            GlassIconButton(Icons.Rounded.Close, "إلغاء", onCancel)
             if (!isMuxing) {
                 GlassIconButton(
                     icon = if (isDownloading) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -376,14 +458,8 @@ private fun FullCompletedDownloadCard(
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        VideoThumbBox(
-            url = item.thumbnailUrl,
-            width = 86.dp,
-            height = 50.dp
-        )
-
+        VideoThumbBox(url = item.thumbnailUrl, width = 86.dp, height = 50.dp)
         Spacer(Modifier.width(12.dp))
-
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = item.title,
@@ -405,29 +481,20 @@ private fun FullCompletedDownloadCard(
                     ),
                     maxLines = 1
                 )
-                Spacer(Modifier.width(6.dp))
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "مكتمل",
-                    tint = palette.success,
-                    modifier = Modifier.size(14.dp)
-                )
+                if (item.clipStartSec != null || item.clipEndSec != null) {
+                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.ContentCut, "مقتطع", tint = palette.accentStart, modifier = Modifier.size(12.dp))
+                }
+                Spacer(Modifier.width(5.dp))
+                Icon(Icons.Rounded.CheckCircle, "مكتمل", tint = palette.success, modifier = Modifier.size(14.dp))
             }
         }
 
         Spacer(Modifier.width(8.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            GlassIconButton(
-                icon = Icons.Rounded.Share,
-                contentDesc = "مشاركة",
-                onClick = onShare
-            )
-            GlassIconButton(
-                icon = Icons.Rounded.PlayArrow,
-                contentDesc = "تشغيل",
-                onClick = onOpen
-            )
+            GlassIconButton(Icons.Rounded.Share, "مشاركة", onShare)
+            GlassIconButton(Icons.Rounded.PlayArrow, "تشغيل", onOpen)
         }
     }
 }
@@ -446,11 +513,6 @@ private fun GlassIconButton(
             .springClickable(pressedScale = 0.88f, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDesc,
-            tint = palette.textPrimary,
-            modifier = Modifier.size(17.dp)
-        )
+        Icon(icon, contentDesc, tint = palette.textPrimary, modifier = Modifier.size(17.dp))
     }
 }

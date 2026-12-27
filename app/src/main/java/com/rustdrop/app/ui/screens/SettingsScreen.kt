@@ -64,6 +64,9 @@ import com.rustdrop.app.ui.theme.LocalRustDropPalette
 fun SettingsScreen(
     settings: AppSettings,
     engineVersion: String,
+    configStatus: String,
+    isRefreshingConfig: Boolean,
+    onRefreshConfig: () -> Unit,
     onQualityChange: (String) -> Unit,
     onConcurrencyChange: (Int) -> Unit,
     onAutoPasteChange: (Boolean) -> Unit,
@@ -85,7 +88,7 @@ fun SettingsScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 112.dp)
+            .padding(top = 14.dp, bottom = 156.dp)
     ) {
         Text(
             text = "الإعدادات",
@@ -145,7 +148,7 @@ fun SettingsScreen(
             HairlineDivider()
             SettingsToggleRow(
                 icon = Icons.Outlined.Wifi,
-                title = "التحميل عبر Wi-Fi فقط",
+                title = "التحميل عبر Wi-Fi فقط (استئناف تلقائي)",
                 checked = settings.wifiOnly,
                 onCheckedChange = onWifiOnlyChange
             )
@@ -162,41 +165,64 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(22.dp))
 
-        // Bottom frosted glass engine card (tap for advanced options)
-        Row(
+        // Bottom frosted glass engine card with remote self-healing clients.json update!
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassCard(cornerRadius = 24.dp, elevation = 14.dp)
-                .springClickable(pressedScale = 0.98f) { showAdvancedDialog = true }
-                .padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 18.dp, vertical = 16.dp)
         ) {
-            RustDropLogoMark(size = 42.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "محرك RustDrop",
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        color = palette.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showAdvancedDialog = true },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RustDropLogoMark(size = 42.dp)
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "محرك RustDrop",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
                     )
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = engineVersion,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        color = palette.textMuted,
-                        fontSize = 12.sp
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "$engineVersion • عملاء: $configStatus",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = palette.textMuted,
+                            fontSize = 11.sp
+                        )
                     )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronLeft,
+                    contentDescription = "إعدادات المحرك المتقدمة",
+                    tint = palette.textMuted,
+                    modifier = Modifier.size(20.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronLeft,
-                contentDescription = "إعدادات المحرك المتقدمة",
-                tint = palette.textMuted,
-                modifier = Modifier.size(20.dp)
-            )
+            Spacer(Modifier.height(12.dp))
+            HairlineDivider()
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .glassCard(cornerRadius = 14.dp, elevation = 5.dp, highlighted = true)
+                    .springClickable(enabled = !isRefreshingConfig, onClick = onRefreshConfig)
+                    .padding(vertical = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isRefreshingConfig) "جاري تحديث عملاء يوتيوب..." else "تحديث عملاء YouTube عن بُعد",
+                    color = palette.accentStart,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 

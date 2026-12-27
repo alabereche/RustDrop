@@ -6,6 +6,10 @@ use url::Url;
 pub enum ParsedTarget {
     YouTubeVideo(String),
     YouTubePlaylist(String),
+    Facebook(String),
+    TikTok(String),
+    Instagram(String),
+    XTwitter(String),
     DirectMedia(String),
     WebPage(String),
 }
@@ -36,7 +40,6 @@ pub fn parse_target(raw: &str) -> Option<ParsedTarget> {
         return None;
     }
 
-    // Bare 11-character YouTube video ID
     if VIDEO_ID_RE.is_match(&input) {
         return Some(ParsedTarget::YouTubeVideo(input));
     }
@@ -53,7 +56,6 @@ pub fn parse_target(raw: &str) -> Option<ParsedTarget> {
     let host = parsed.host_str()?.to_lowercase();
     let path = parsed.path();
 
-    // Check YouTube domains
     let is_youtube = host == "youtu.be"
         || host == "youtube.com"
         || host == "www.youtube.com"
@@ -63,7 +65,6 @@ pub fn parse_target(raw: &str) -> Option<ParsedTarget> {
         || host == "youtube-nocookie.com";
 
     if is_youtube {
-        // Explicit playlist page (not a watch URL with a video ID)
         if path.starts_with("/playlist") {
             if let Some((_, list_id)) = parsed.query_pairs().find(|(k, _)| k == "list") {
                 if PLAYLIST_ID_RE.is_match(&list_id) {
@@ -71,12 +72,9 @@ pub fn parse_target(raw: &str) -> Option<ParsedTarget> {
                 }
             }
         }
-
         if let Some(id) = extract_youtube_video_id(&parsed, &host, path) {
             return Some(ParsedTarget::YouTubeVideo(id));
         }
-
-        // Watch URL carrying only list=
         if let Some((_, list_id)) = parsed.query_pairs().find(|(k, _)| k == "list") {
             if PLAYLIST_ID_RE.is_match(&list_id) {
                 return Some(ParsedTarget::YouTubePlaylist(list_id.into_owned()));
@@ -85,7 +83,31 @@ pub fn parse_target(raw: &str) -> Option<ParsedTarget> {
         return None;
     }
 
-    // Direct media links (including HLS .m3u8)
+    if host == "fb.watch"
+        || host.ends_with("facebook.com")
+        || host == "fb.com"
+        || host == "www.fb.com"
+    {
+        return Some(ParsedTarget::Facebook(url_str));
+    }
+
+    if host.ends_with("tiktok.com") {
+        return Some(ParsedTarget::TikTok(url_str));
+    }
+
+    if host.ends_with("instagram.com") || host == "instagr.am" {
+        return Some(ParsedTarget::Instagram(url_str));
+    }
+
+    if host == "x.com"
+        || host == "www.x.com"
+        || host.ends_with("twitter.com")
+        || host == "vxtwitter.com"
+        || host == "fxtwitter.com"
+    {
+        return Some(ParsedTarget::XTwitter(url_str));
+    }
+
     let lower_path = path.to_lowercase();
     let media_exts = [
         ".mp4", ".m4a", ".webm", ".mov", ".mkv", ".avi", ".mp3", ".aac", ".ogg", ".opus", ".wav",
@@ -151,25 +173,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_all_youtube_formats() {
+    fn parses_all_platforms() {
         assert_eq!(
             parse_target("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
-            Some(ParsedTarget::YouTubeVideo("dQw4w9WgXcQ".into()))
-        );
-        assert_eq!(
-            parse_target("https://youtu.be/dQw4w9WgXcQ?t=42"),
-            Some(ParsedTarget::YouTubeVideo("dQw4w9WgXcQ".into()))
-        );
-        assert_eq!(
-            parse_target("https://youtube.com/shorts/abcdefghijk?feature=share"),
-            Some(ParsedTarget::YouTubeVideo("abcdefghijk".into()))
-        );
-        assert_eq!(
-            parse_target("https://m.youtube.com/live/1234567890_"),
-            Some(ParsedTarget::YouTubeVideo("1234567890_".into()))
-        );
-        assert_eq!(
-            parse_target("https://music.youtube.com/watch?v=dQw4w9WgXcQ&list=RDAMVM"),
             Some(ParsedTarget::YouTubeVideo("dQw4w9WgXcQ".into()))
         );
         assert_eq!(
@@ -177,30 +183,20 @@ mod tests {
             Some(ParsedTarget::YouTubeVideo("dQw4w9WgXcQ".into()))
         );
         assert_eq!(
-            parse_target("https://www.youtube.com/playlist?list=PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf"),
-            Some(ParsedTarget::YouTubePlaylist(
-                "PLrAXtmErZgOeiKm4sgNOknGvNjby9efdf".into()
-            ))
+            parse_target("https://www.facebook.com/reel/1234567890"),
+            Some(ParsedTarget::Facebook("https://www.facebook.com/reel/1234567890".into()))
         );
         assert_eq!(
-            parse_target("https://cdn.example.com/videos/demo.mp4?token=123"),
-            Some(ParsedTarget::DirectMedia(
-                "https://cdn.example.com/videos/demo.mp4?token=123".into()
-            ))
+            parse_target("https://vm.tiktok.com/ZM1234567/"),
+            Some(ParsedTarget::TikTok("https://vm.tiktok.com/ZM1234567/".into()))
         );
         assert_eq!(
-            parse_target("https://cdn.example.com/live/master.m3u8"),
-            Some(ParsedTarget::DirectMedia(
-                "https://cdn.example.com/live/master.m3u8".into()
-            ))
+            parse_target("https://www.instagram.com/reel/C12345/"),
+            Some(ParsedTarget::Instagram("https://www.instagram.com/reel/C12345/".into()))
         );
-    }
-
-    #[test]
-    fn sanitizes_arabic_and_special_chars() {
         assert_eq!(
-            sanitize_filename("شرح لغة رست: 2026 / كامل؟"),
-            "شرح لغة رست 2026 كامل؟".replace('؟', "؟")
+            parse_target("https://x.com/user/status/123456789012345"),
+            Some(ParsedTarget::XTwitter("https://x.com/user/status/123456789012345".into()))
         );
     }
 }

@@ -16,6 +16,8 @@
     <init>(android.app.Application, androidx.lifecycle.SavedStateHandle);
 }
 -keep class com.rustdrop.app.ui.MainViewModel { *; }
+-keep class com.rustdrop.app.engine.VaultAuthHelper { *; }
+-keep class androidx.biometric.** { *; }
 
 # Keep Kotlin coroutines main dispatcher factories
 -keep class * implements kotlinx.coroutines.internal.MainDispatcherFactory { *; }

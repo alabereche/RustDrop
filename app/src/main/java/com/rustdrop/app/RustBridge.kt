@@ -32,10 +32,23 @@ object RustBridge {
 
     external fun nativeInit()
     external fun nativeEngineVersion(): String
+    external fun nativeGetConfigLabel(): String
     external fun nativeResolveUrl(url: String, optionsJson: String): String
     external fun nativeStartDownload(requestJson: String): String
     external fun nativePauseDownload(taskId: String)
     external fun nativeCancelDownload(taskId: String)
     external fun nativeGetSnapshot(taskId: String): String
     external fun nativeRemoveTask(taskId: String)
+    external fun nativeDownloadCaption(url: String, format: String, outputPath: String): String
+    external fun nativeConvertAudio(
+        inputPath: String,
+        outputPath: String,
+        targetFormat: String,
+        bitrateKbps: Int,
+        title: String,
+        artist: String,
+        thumbUrl: String
+    ): String
+    external fun nativeDownloadThumbnail(url: String, outputPath: String): String
+    external fun nativeRefreshRemoteConfig(cachePath: String): String
 }

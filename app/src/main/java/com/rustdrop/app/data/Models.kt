@@ -21,6 +21,14 @@ data class ResolveOptions(
     @SerialName("preferred_client") val preferredClient: String? = null
 )
 
+@Serializable
+data class CaptionTrack(
+    @SerialName("language_code") val languageCode: String = "",
+    val name: String = "",
+    val url: String = "",
+    @SerialName("is_auto") val isAuto: Boolean = false
+)
+
 @OptIn(ExperimentalSerializationApi::class)
 @JsonClassDiscriminator("kind")
 @Serializable
@@ -34,11 +42,14 @@ sealed class ResolveResult {
         val author: String,
         @SerialName("duration_seconds") val durationSeconds: Long = 0L,
         @SerialName("thumbnail_url") val thumbnailUrl: String = "",
+        @SerialName("best_thumbnail_url") val bestThumbnailUrl: String = "",
         @SerialName("view_count") val viewCount: Long = 0L,
         @SerialName("client_used") val clientUsed: String = "",
         @SerialName("user_agent") val userAgent: String = "",
         @SerialName("video_formats") val videoFormats: List<FormatOption> = emptyList(),
         @SerialName("audio_formats") val audioFormats: List<FormatOption> = emptyList(),
+        val captions: List<CaptionTrack> = emptyList(),
+        val platform: String = "YouTube",
         @SerialName("is_live") val isLive: Boolean = false
     ) : ResolveResult()
 
@@ -91,7 +102,9 @@ data class FormatOption(
     @SerialName("client_name") val clientName: String = "",
     @SerialName("hls_manifest_url") val hlsManifestUrl: String? = null,
     @SerialName("needs_muxing") val needsMuxing: Boolean = false,
-    val headers: List<List<String>> = emptyList()
+    val headers: List<List<String>> = emptyList(),
+    @SerialName("transcode_to") val transcodeTo: String? = null,
+    @SerialName("target_bitrate") val targetBitrate: Int? = null
 )
 
 @Serializable
@@ -157,7 +170,12 @@ data class DownloadItem(
     val mediaUri: String? = null,
     val error: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val format: FormatOption? = null
+    val format: FormatOption? = null,
+    val clipStartSec: Long? = null,
+    val clipEndSec: Long? = null,
+    val inVault: Boolean = false,
+    val waitingForWifi: Boolean = false,
+    val platform: String = "YouTube"
 )
 
 enum class ThemeMode(val labelAr: String) {
@@ -213,6 +231,18 @@ object Formatters {
         val s = seconds % 60
         return if (h > 0) String.format("%d:%02d:%02d", h, m, s)
         else String.format("%d:%02d", m, s)
+    }
+
+    fun parseTimestampToSeconds(input: String): Long? {
+        val parts = input.trim().split(":").map { it.trim() }
+        if (parts.isEmpty() || parts.any { it.isEmpty() }) return null
+        val nums = parts.map { it.toLongOrNull() ?: return null }
+        return when (nums.size) {
+            1 -> nums[0]
+            2 -> nums[0] * 60 + nums[1]
+            3 -> nums[0] * 3600 + nums[1] * 60 + nums[2]
+            else -> null
+        }
     }
 
     fun sanitizeFileName(raw: String): String {

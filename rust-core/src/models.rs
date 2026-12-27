@@ -69,6 +69,14 @@ pub enum ResolveResult {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaptionTrack {
+    pub language_code: String,
+    pub name: String,
+    pub url: String,
+    pub is_auto: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlaylistInfo {
     pub id: String,
     pub title: String,
@@ -96,12 +104,22 @@ pub struct VideoInfo {
     pub author: String,
     pub duration_seconds: u64,
     pub thumbnail_url: String,
+    #[serde(default)]
+    pub best_thumbnail_url: String,
     pub view_count: u64,
     pub client_used: String,
     pub user_agent: String,
     pub video_formats: Vec<FormatOption>,
     pub audio_formats: Vec<FormatOption>,
+    #[serde(default)]
+    pub captions: Vec<CaptionTrack>,
+    #[serde(default = "default_platform")]
+    pub platform: String,
     pub is_live: bool,
+}
+
+fn default_platform() -> String {
+    "YouTube".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -132,6 +150,10 @@ pub struct FormatOption {
     pub hls_manifest_url: Option<String>,
     pub needs_muxing: bool,
     pub headers: Vec<(String, String)>,
+    #[serde(default)]
+    pub transcode_to: Option<String>, // "mp3" | "ogg" | "wav"
+    #[serde(default)]
+    pub target_bitrate: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -162,7 +184,7 @@ pub struct DownloadSnapshot {
     pub status: String, // "downloading" | "paused" | "cancelled" | "ready_to_mux" | "completed" | "failed"
     pub downloaded_bytes: u64,
     pub total_bytes: u64,
-    pub progress: f32, // 0.0 .. 1.0
+    pub progress: f32,
     pub speed_bps: u64,
     pub eta_seconds: u64,
     pub video_path: Option<String>,

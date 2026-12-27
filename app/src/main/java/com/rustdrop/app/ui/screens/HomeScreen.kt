@@ -1,7 +1,8 @@
 package com.rustdrop.app.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,18 +18,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material3.Icon
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rustdrop.app.data.DownloadItem
@@ -59,11 +61,14 @@ import com.rustdrop.app.ui.theme.LocalRustDropPalette
 @Composable
 fun HomeScreen(
     urlInput: String,
+    clipboardSuggestion: String?,
     isAnalyzing: Boolean,
     errorMessage: String?,
     recentDownloads: List<DownloadItem>,
     onUrlChange: (String) -> Unit,
     onPasteClick: () -> Unit,
+    onAcceptClipboard: () -> Unit,
+    onDismissClipboard: () -> Unit,
     onAnalyzeClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenDownload: (DownloadItem) -> Unit,
@@ -71,7 +76,7 @@ fun HomeScreen(
 ) {
     val palette = LocalRustDropPalette.current
     val completedRecent = recentDownloads
-        .filter { it.status == DownloadStatus.COMPLETED }
+        .filter { it.status == DownloadStatus.COMPLETED && !it.inVault }
         .take(3)
 
     Column(
@@ -80,9 +85,9 @@ fun HomeScreen(
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
-            .padding(top = 14.dp, bottom = 112.dp)
+            .padding(top = 14.dp, bottom = 156.dp)
     ) {
-        // 1) Minimal Apple glass header
+        // Minimal Apple glass header
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -102,7 +107,7 @@ fun HomeScreen(
                         )
                     )
                     Text(
-                        text = "رست دروب",
+                        text = "رست دروب • v1.2",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = palette.textMuted,
                             fontSize = 11.sp
@@ -127,9 +132,57 @@ fun HomeScreen(
             }
         }
 
-        Spacer(Modifier.height(44.dp))
+        // Smart Clipboard Floating Suggestion Banner
+        AnimatedVisibility(
+            visible = !clipboardSuggestion.isNullOrBlank() && !isAnalyzing,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 14.dp)
+                    .glassCard(cornerRadius = 18.dp, elevation = 12.dp, highlighted = true)
+                    .springClickable(pressedScale = 0.97f, onClick = onAcceptClipboard)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = palette.accentStart,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "تم اكتشاف رابط في الحافظة — اضغط للتحليل",
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = clipboardSuggestion.orEmpty(),
+                        color = palette.textMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onDismissClipboard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Close, "إغلاق", tint = palette.textMuted, modifier = Modifier.size(15.dp))
+                }
+            }
+        }
 
-        // 2) Airy Apple-proportioned hero typography
+        Spacer(Modifier.height(34.dp))
+
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -139,33 +192,31 @@ fun HomeScreen(
                 style = MaterialTheme.typography.headlineLarge.copy(
                     color = palette.textPrimary,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 32.sp,
+                    fontSize = 31.sp,
                     letterSpacing = (-0.3).sp
                 ),
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
-                text = "أعلى جودة وبأقصى سرعة",
-                style = MaterialTheme.typography.bodyLarge.copy(
+                text = "YouTube • Facebook • TikTok • Instagram • X",
+                style = MaterialTheme.typography.bodyMedium.copy(
                     color = palette.textMuted,
-                    fontWeight = FontWeight.Normal,
-                    fontSize = 16.sp
+                    fontSize = 12.sp
                 ),
                 textAlign = TextAlign.Center
             )
         }
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(26.dp))
 
-        // 3) Elevated Liquid Glass hero control panel wrapping the recessed URL well + glowing CTA
+        // Elevated Liquid Glass hero control panel
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassCard(cornerRadius = 30.dp, elevation = 20.dp)
                 .padding(16.dp)
         ) {
-            // Recessed soft neumorphic URL well
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -236,7 +287,6 @@ fun HomeScreen(
                     Spacer(Modifier.width(4.dp))
                 }
 
-                // Floating glass paste pill inside the well
                 Row(
                     modifier = Modifier
                         .glassCard(cornerRadius = 14.dp, elevation = 6.dp)
@@ -284,24 +334,22 @@ fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(20.dp))
 
-        // 4) Tactile frosted glass format chips
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FormatGlassPill(icon = Icons.Rounded.MusicNote, label = "M4A / MP3")
-            Spacer(Modifier.width(10.dp))
-            FormatGlassPill(icon = Icons.Rounded.HighQuality, label = "1080p")
-            Spacer(Modifier.width(10.dp))
-            FormatGlassPill(icon = Icons.Rounded.Videocam, label = "4K")
+            FormatGlassPill(icon = Icons.Rounded.MusicNote, label = "MP3 • OGG")
+            Spacer(Modifier.width(8.dp))
+            FormatGlassPill(icon = Icons.Rounded.Videocam, label = "4K • 1080p")
+            Spacer(Modifier.width(8.dp))
+            FormatGlassPill(icon = Icons.Rounded.Public, label = "5 منصات")
         }
 
-        Spacer(Modifier.height(38.dp))
+        Spacer(Modifier.height(32.dp))
 
-        // 5) Recent downloads section
         Text(
             text = "آخر التحميلات",
             style = MaterialTheme.typography.titleMedium.copy(
@@ -317,7 +365,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .glassCard(cornerRadius = 24.dp, elevation = 10.dp)
-                    .padding(vertical = 30.dp, horizontal = 20.dp),
+                    .padding(vertical = 28.dp, horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -350,21 +398,21 @@ private fun FormatGlassPill(
     Row(
         modifier = Modifier
             .glassCard(cornerRadius = 18.dp, elevation = 8.dp)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = palette.textMuted,
-            modifier = Modifier.size(15.dp)
+            modifier = Modifier.size(14.dp)
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(
                 color = palette.textMuted,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold
             )
         )
