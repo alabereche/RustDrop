@@ -1,0 +1,1070 @@
+use once_cell::sync::Lazy;
+use rustdrop_core::models::{DownloadRequest, FormatOption, ResolveOptions};
+use rustdrop_core::url_parser::sanitize_filename;
+use rustdrop_core::{
+    convert_audio_json, download_caption_json, download_thumbnail_json, downloader,
+    engine_version, refresh_remote_config_json, remote_config, resolve_url_json,
+    start_download_json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Manager};
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopSettings {
+    pub download_dir: String,
+    pub default_quality: String,
+    pub concurrency: usize,
+    pub auto_paste: bool,
+    pub embed_cover_art: bool,
+    pub theme: String, // "system" | "dark" | "light"
+    pub preferred_client: Option<String>,
+    pub cookies: Option<String>,
+}
+
+impl Default for DesktopSettings {
+    fn default() -> Self {
+        Self {
+            download_dir: default_downloads_dir(),
+            default_quality: "1080".to_string(),
+            concurrency: 4,
+            auto_paste: true,
+            embed_cover_art: true,
+            theme: "system".to_string(),
+            preferred_client: None,
+            cookies: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DesktopTask {
+    pub task_id: String,
+    pub title: String,
+    pub author: String,
+    pub platform: String,
+    pub thumbnail_url: String,
+    pub source_url: String,
+    pub video_id: String,
+    pub format_label: String,
+    pub ext: String,
+    pub is_audio: bool,
+    pub status: String, // "downloading" | "processing" | "completed" | "paused" | "cancelled" | "failed"
+    pub phase: String,  // "video" | "audio" | "hls" | "muxing" | "converting" | "trimming" | "done"
+    pub phase_label: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub progress: f32,
+    pub speed_bps: u64,
+    pub eta_seconds: u64,
+    pub output_path: Option<String>,
+    pub audio_path: Option<String>,
+    pub note: Option<String>,
+    pub error: Option<String>,
+    pub created_at: u64,
+    #[serde(default)]
+    pub output_dir: String,
+    #[serde(default)]
+    pub base_file_name: String,
+    #[serde(default)]
+    pub format: Option<FormatOption>,
+    #[serde(default)]
+    pub trim_start: Option<String>,
+    #[serde(default)]
+    pub trim_end: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct StartDownloadPayload {
+    pub source_url: String,
+    pub video_id: String,
+    pub title: String,
+    pub author: String,
+    pub platform: String,
+    pub thumbnail_url: String,
+    pub best_thumbnail_url: Option<String>,
+    pub format: FormatOption,
+    pub trim_start: Option<String>,
+    pub trim_end: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DesktopInfo {
+    pub engine_version: String,
+    pub app_version: String,
+    pub config_label: String,
+    pub ffmpeg_available: bool,
+    pub ffmpeg_version: String,
+    pub default_download_dir: String,
+    pub os_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FfmpegStatus {
+    pub available: bool,
+    pub version: String,
+    pub path: Option<String>,
+}
+
+static TASKS: Lazy<Mutex<HashMap<String, DesktopTask>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+static APP_DATA_DIR: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn default_downloads_dir() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let p = PathBuf::from(profile).join("Downloads").join("RustDrop");
+            return p.to_string_lossy().to_string();
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            let p = PathBuf::from(home).join("Downloads").join("RustDrop");
+            return p.to_string_lossy().to_string();
+        }
+    }
+    "RustDrop".to_string()
+}
+
+fn data_dir_path() -> PathBuf {
+    APP_DATA_DIR
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+        .unwrap_or_else(|| PathBuf::from(".rustdrop"))
+}
+
+fn settings_path() -> PathBuf {
+    data_dir_path().join("settings.json")
+}
+
+fn history_path() -> PathBuf {
+    data_dir_path().join("history.json")
+}
+
+fn clients_cache_path() -> PathBuf {
+    data_dir_path().join("clients.json")
+}
+
+fn load_settings_internal() -> DesktopSettings {
+    let p = settings_path();
+    if let Ok(raw) = std::fs::read_to_string(&p) {
+        if let Ok(mut s) = serde_json::from_str::<DesktopSettings>(&raw) {
+            if s.download_dir.trim().is_empty() {
+                s.download_dir = default_downloads_dir();
+            }
+            s.concurrency = s.concurrency.clamp(1, 8);
+            return s;
+        }
+    }
+    DesktopSettings::default()
+}
+
+fn save_settings_internal(s: &DesktopSettings) -> Result<(), String> {
+    let dir = data_dir_path();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
+    std::fs::write(settings_path(), json).map_err(|e| e.to_string())
+}
+
+fn load_history_internal() {
+    if let Ok(raw) = std::fs::read_to_string(history_path()) {
+        if let Ok(mut list) = serde_json::from_str::<Vec<DesktopTask>>(&raw) {
+            if let Ok(mut guard) = TASKS.lock() {
+                for mut item in list.drain(..) {
+                    if item.status == "downloading" || item.status == "processing" {
+                        item.status = "paused".to_string();
+                        item.phase_label = "متوقف مؤقتاً".to_string();
+                        item.speed_bps = 0;
+                        item.eta_seconds = 0;
+                    }
+                    guard.insert(item.task_id.clone(), item);
+                }
+            }
+        }
+    }
+}
+
+fn persist_history_internal() {
+    let snapshot: Vec<DesktopTask> = match TASKS.lock() {
+        Ok(guard) => {
+            let mut items: Vec<DesktopTask> = guard.values().cloned().collect();
+            items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+            items.truncate(150);
+            items
+        }
+        Err(_) => return,
+    };
+    let dir = data_dir_path();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(json) = serde_json::to_string_pretty(&snapshot) {
+        let _ = std::fs::write(history_path(), json);
+    }
+}
+
+fn resolve_ffmpeg_path() -> Option<String> {
+    let exe_name = if cfg!(target_os = "windows") {
+        "ffmpeg.exe"
+    } else {
+        "ffmpeg"
+    };
+
+    // Check next to our own executable first (portable FFmpeg support)
+    if let Ok(cur) = std::env::current_exe() {
+        if let Some(parent) = cur.parent() {
+            let candidate = parent.join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    }
+
+    // Check PATH
+    let mut cmd = Command::new(exe_name);
+    cmd.arg("-version");
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    if let Ok(out) = cmd.output() {
+        if out.status.success() {
+            return Some(exe_name.to_string());
+        }
+    }
+    None
+}
+
+fn probe_ffmpeg() -> FfmpegStatus {
+    if let Some(path) = resolve_ffmpeg_path() {
+        let mut cmd = Command::new(&path);
+        cmd.arg("-version");
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let version = cmd
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+            .unwrap_or_else(|| "FFmpeg متوفر".to_string());
+        FfmpegStatus {
+            available: true,
+            version,
+            path: Some(path),
+        }
+    } else {
+        FfmpegStatus {
+            available: false,
+            version: "غير مثبت".to_string(),
+            path: None,
+        }
+    }
+}
+
+fn run_ffmpeg(args: &[String]) -> Result<(), String> {
+    let bin = resolve_ffmpeg_path().ok_or_else(|| "FFmpeg غير مثبت".to_string())?;
+    let mut cmd = Command::new(bin);
+    cmd.args(args);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().map_err(|e| format!("فشل تشغيل FFmpeg: {e}"))?;
+    if !out.status.success() {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let last = stderr.lines().last().unwrap_or("خطأ غير معروف في FFmpeg");
+        return Err(last.to_string());
+    }
+    Ok(())
+}
+
+fn unique_output_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let clean_stem = sanitize_filename(stem);
+    let candidate = dir.join(format!("{clean_stem}.{ext}"));
+    if !candidate.exists() {
+        return candidate;
+    }
+    for idx in 1..999 {
+        let p = dir.join(format!("{clean_stem} ({idx}).{ext}"));
+        if !p.exists() {
+            return p;
+        }
+    }
+    dir.join(format!("{clean_stem}_{}.{}", now_epoch_ms(), ext))
+}
+
+fn normalize_timestamp(input: Option<&String>) -> Option<String> {
+    let s = input?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    // Accept SS, MM:SS, HH:MM:SS
+    if s.chars().all(|c| c.is_ascii_digit() || c == ':') {
+        Some(s.to_string())
+    } else {
+        None
+    }
+}
+
+fn phase_label_ar(phase: &str, status: &str) -> String {
+    match status {
+        "completed" => "مكتمل".to_string(),
+        "paused" => "متوقف مؤقتاً".to_string(),
+        "cancelled" => "ملغى".to_string(),
+        "failed" => "فشل التحميل".to_string(),
+        _ => match phase {
+            "hls" => "بث HLS".to_string(),
+            "audio" => "تحميل الصوت".to_string(),
+            "muxing" => "دمج الفيديو والصوت...".to_string(),
+            "converting" => "تحويل الصوت مع الغلاف...".to_string(),
+            "trimming" => "قص المقطع...".to_string(),
+            _ => "تحميل الفيديو".to_string(),
+        },
+    }
+}
+
+fn spawn_task_monitor(
+    task_id: String,
+    req_format: FormatOption,
+    title: String,
+    author: String,
+    thumb_url: String,
+    output_dir: String,
+    base_name: String,
+    trim_start: Option<String>,
+    trim_end: Option<String>,
+    embed_cover_art: bool,
+) {
+    let rt = rustdrop_core::runtime();
+    let tid = Arc::new(task_id);
+    rt.spawn(async move {
+        let mut last_persist = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let snap = match downloader::get_snapshot(&tid) {
+                Some(s) => s,
+                None => break,
+            };
+
+            match snap.status.as_str() {
+                "downloading" => {
+                    if let Ok(mut guard) = TASKS.lock() {
+                        if let Some(t) = guard.get_mut(tid.as_str()) {
+                            t.status = "downloading".to_string();
+                            t.phase = snap.phase.clone();
+                            t.phase_label = phase_label_ar(&snap.phase, "downloading");
+                            t.downloaded_bytes = snap.downloaded_bytes;
+                            t.total_bytes = snap.total_bytes;
+                            t.progress = snap.progress;
+                            t.speed_bps = snap.speed_bps;
+                            t.eta_seconds = snap.eta_seconds;
+                            if snap.video_path.is_some() {
+                                t.output_path = snap.video_path.clone();
+                            }
+                            if snap.audio_path.is_some() {
+                                t.audio_path = snap.audio_path.clone();
+                            }
+                        }
+                    }
+                    if last_persist.elapsed() > Duration::from_secs(5) {
+                        persist_history_internal();
+                        last_persist = std::time::Instant::now();
+                    }
+                }
+                "paused" | "cancelled" | "failed" => {
+                    if let Ok(mut guard) = TASKS.lock() {
+                        if let Some(t) = guard.get_mut(tid.as_str()) {
+                            t.status = snap.status.clone();
+                            t.phase = snap.phase.clone();
+                            t.phase_label = phase_label_ar(&snap.phase, &snap.status);
+                            t.downloaded_bytes = snap.downloaded_bytes;
+                            t.total_bytes = snap.total_bytes;
+                            t.progress = snap.progress;
+                            t.speed_bps = 0;
+                            t.eta_seconds = 0;
+                            t.error = snap.error.clone();
+                        }
+                    }
+                    persist_history_internal();
+                    break;
+                }
+                "ready_to_mux" | "completed" => {
+                    let mut final_video = snap.video_path.clone();
+                    let mut audio_path = snap.audio_path.clone();
+                    let mut note: Option<String> = None;
+                    let mut final_error: Option<String> = None;
+
+                    let out_dir = PathBuf::from(&output_dir);
+                    let _ = std::fs::create_dir_all(&out_dir);
+
+                    // 1) Adaptive Video + Audio Muxing (FFmpeg lossless copy if available)
+                    if snap.status == "ready_to_mux" {
+                        if let (Some(vp), Some(ap)) = (final_video.clone(), audio_path.clone()) {
+                            if let Ok(mut guard) = TASKS.lock() {
+                                if let Some(t) = guard.get_mut(tid.as_str()) {
+                                    t.status = "processing".to_string();
+                                    t.phase = "muxing".to_string();
+                                    t.phase_label = phase_label_ar("muxing", "processing");
+                                    t.speed_bps = 0;
+                                    t.eta_seconds = 0;
+                                    t.progress = 0.96;
+                                }
+                            }
+                            let target = unique_output_path(&out_dir, &base_name, "mp4");
+                            let args = vec![
+                                "-y".to_string(),
+                                "-i".to_string(),
+                                vp.clone(),
+                                "-i".to_string(),
+                                ap.clone(),
+                                "-c".to_string(),
+                                "copy".to_string(),
+                                "-movflags".to_string(),
+                                "+faststart".to_string(),
+                                target.to_string_lossy().to_string(),
+                            ];
+                            let mux_res = tokio::task::spawn_blocking(move || run_ffmpeg(&args))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            match mux_res {
+                                Ok(()) => {
+                                    let _ = std::fs::remove_file(&vp);
+                                    let _ = std::fs::remove_file(&ap);
+                                    final_video = Some(target.to_string_lossy().to_string());
+                                    audio_path = None;
+                                }
+                                Err(_) => {
+                                    // Graceful fallback: keep downloaded video + audio files
+                                    note = Some(
+                                        "تم حفظ الفيديو والصوت كملفين منفصلين. ثبّت FFmpeg للدمج التلقائي داخل ملف MP4 واحد."
+                                            .to_string(),
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // 2) Pure-Rust Audio Transcode (MP3 with ID3v2.3 + cover art, OGG Opus, WAV)
+                    if let Some(target_fmt) = req_format.transcode_to.clone() {
+                        if let Some(src_path) = final_video.clone() {
+                            if let Ok(mut guard) = TASKS.lock() {
+                                if let Some(t) = guard.get_mut(tid.as_str()) {
+                                    t.status = "processing".to_string();
+                                    t.phase = "converting".to_string();
+                                    t.phase_label = format!("تحويل إلى {}...", target_fmt.to_uppercase());
+                                    t.speed_bps = 0;
+                                    t.eta_seconds = 0;
+                                    t.progress = 0.94;
+                                }
+                            }
+                            let target = unique_output_path(&out_dir, &base_name, &target_fmt);
+                            let target_str = target.to_string_lossy().to_string();
+                            let br = req_format.target_bitrate.unwrap_or(192);
+                            let cover = if embed_cover_art {
+                                thumb_url.clone()
+                            } else {
+                                String::new()
+                            };
+                            let title_c = title.clone();
+                            let author_c = author.clone();
+                            let src_c = src_path.clone();
+                            let conv_raw = tokio::task::spawn_blocking(move || {
+                                convert_audio_json(
+                                    &src_c,
+                                    &target_str,
+                                    &target_fmt,
+                                    br,
+                                    &title_c,
+                                    &author_c,
+                                    &cover,
+                                )
+                            })
+                            .await
+                            .unwrap_or_else(|e| format!(r#"{{"ok":false,"error":"{e}"}}"#));
+
+                            let parsed: Value = serde_json::from_str(&conv_raw).unwrap_or(Value::Null);
+                            if parsed.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+                                if src_path != target.to_string_lossy() {
+                                    let _ = std::fs::remove_file(&src_path);
+                                }
+                                final_video = Some(target.to_string_lossy().to_string());
+                            } else {
+                                let err_msg = parsed
+                                    .get("error")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("تعذّر التحويل، تم الاحتفاظ بالملف الأصلي");
+                                note = Some(format!("تم حفظ الملف الأصلي ({err_msg})"));
+                            }
+                        }
+                    }
+
+                    // 3) Optional Clip Trimming via FFmpeg (-c copy)
+                    let t_start = normalize_timestamp(trim_start.as_ref());
+                    let t_end = normalize_timestamp(trim_end.as_ref());
+                    if (t_start.is_some() || t_end.is_some()) && final_video.is_some() {
+                        let src_path = final_video.clone().unwrap();
+                        if resolve_ffmpeg_path().is_some() {
+                            if let Ok(mut guard) = TASKS.lock() {
+                                if let Some(t) = guard.get_mut(tid.as_str()) {
+                                    t.status = "processing".to_string();
+                                    t.phase = "trimming".to_string();
+                                    t.phase_label = phase_label_ar("trimming", "processing");
+                                    t.progress = 0.98;
+                                }
+                            }
+                            let ext = Path::new(&src_path)
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .unwrap_or("mp4");
+                            let trimmed = unique_output_path(&out_dir, &format!("{base_name}_clip"), ext);
+                            let mut args = vec!["-y".to_string()];
+                            if let Some(s) = &t_start {
+                                args.push("-ss".to_string());
+                                args.push(s.clone());
+                            }
+                            if let Some(e) = &t_end {
+                                args.push("-to".to_string());
+                                args.push(e.clone());
+                            }
+                            args.push("-i".to_string());
+                            args.push(src_path.clone());
+                            args.push("-c".to_string());
+                            args.push("copy".to_string());
+                            args.push(trimmed.to_string_lossy().to_string());
+                            let trim_res = tokio::task::spawn_blocking(move || run_ffmpeg(&args))
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            match trim_res {
+                                Ok(()) => {
+                                    let _ = std::fs::remove_file(&src_path);
+                                    final_video = Some(trimmed.to_string_lossy().to_string());
+                                }
+                                Err(e) => {
+                                    note = Some(format!("تعذّر قص المقطع ({e})، تم حفظ الملف كاملاً"));
+                                }
+                            }
+                        } else {
+                            note = Some("ميزة قص المقطع تتطلب وجود FFmpeg؛ تم حفظ الملف كاملاً.".to_string());
+                        }
+                    }
+
+                    // Finalize task
+                    if let Ok(mut guard) = TASKS.lock() {
+                        if let Some(t) = guard.get_mut(tid.as_str()) {
+                            if let Some(fp) = &final_video {
+                                if let Ok(meta) = std::fs::metadata(fp) {
+                                    t.total_bytes = meta.len();
+                                    t.downloaded_bytes = meta.len();
+                                }
+                                if let Some(ext) = Path::new(fp).extension().and_then(|e| e.to_str()) {
+                                    t.ext = ext.to_lowercase();
+                                }
+                            }
+                            t.status = if final_error.is_some() {
+                                "failed".to_string()
+                            } else {
+                                "completed".to_string()
+                            };
+                            t.phase = "done".to_string();
+                            t.phase_label = phase_label_ar("done", &t.status);
+                            t.progress = 1.0;
+                            t.speed_bps = 0;
+                            t.eta_seconds = 0;
+                            t.output_path = final_video;
+                            t.audio_path = audio_path;
+                            t.note = note;
+                            t.error = final_error;
+                        }
+                    }
+                    persist_history_internal();
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+}
+
+#[tauri::command]
+fn get_desktop_info() -> DesktopInfo {
+    let ff = probe_ffmpeg();
+    DesktopInfo {
+        engine_version: engine_version().to_string(),
+        app_version: "1.2.0".to_string(),
+        config_label: remote_config::current_config_label(),
+        ffmpeg_available: ff.available,
+        ffmpeg_version: ff.version,
+        default_download_dir: default_downloads_dir(),
+        os_name: std::env::consts::OS.to_string(),
+    }
+}
+
+#[tauri::command]
+fn check_ffmpeg() -> FfmpegStatus {
+    probe_ffmpeg()
+}
+
+#[tauri::command]
+fn load_settings() -> DesktopSettings {
+    load_settings_internal()
+}
+
+#[tauri::command]
+fn save_settings(settings: DesktopSettings) -> Result<DesktopSettings, String> {
+    let mut clean = settings;
+    if clean.download_dir.trim().is_empty() {
+        clean.download_dir = default_downloads_dir();
+    }
+    clean.concurrency = clean.concurrency.clamp(1, 8);
+    let _ = std::fs::create_dir_all(&clean.download_dir);
+    save_settings_internal(&clean)?;
+    Ok(clean)
+}
+
+#[tauri::command]
+async fn resolve_url(url: String, preferred_client: Option<String>, cookies: Option<String>) -> Result<String, String> {
+    let settings = load_settings_internal();
+    let opts = ResolveOptions {
+        cookies: cookies.or(settings.cookies).filter(|s| !s.trim().is_empty()),
+        hl: "ar".to_string(),
+        gl: "DZ".to_string(),
+        preferred_client: preferred_client
+            .or(settings.preferred_client)
+            .filter(|s| !s.trim().is_empty() && s != "auto"),
+    };
+    let opts_json = serde_json::to_string(&opts).unwrap_or_default();
+    tokio::task::spawn_blocking(move || resolve_url_json(&url, &opts_json))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn start_download(payload: StartDownloadPayload) -> Result<DesktopTask, String> {
+    let settings = load_settings_internal();
+    let out_dir = PathBuf::from(&settings.download_dir);
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("تعذّر إنشاء مجلد التحميل: {e}"))?;
+
+    let task_id = format!("rd_{}", now_epoch_ms());
+    let base_name = sanitize_filename(&payload.title);
+    let base_name = if base_name.is_empty() {
+        format!("rustdrop_{}", payload.video_id)
+    } else {
+        base_name
+    };
+
+    let display_ext = payload
+        .format
+        .transcode_to
+        .clone()
+        .unwrap_or_else(|| payload.format.ext.clone());
+
+    let req = DownloadRequest {
+        task_id: task_id.clone(),
+        source_url: payload.source_url.clone(),
+        video_id: payload.video_id.clone(),
+        output_dir: out_dir.to_string_lossy().to_string(),
+        file_name: base_name.clone(),
+        format: payload.format.clone(),
+        concurrency: settings.concurrency.clamp(1, 8),
+        cookies: settings.cookies.clone().filter(|s| !s.trim().is_empty()),
+        hl: Some("ar".to_string()),
+        gl: Some("DZ".to_string()),
+    };
+
+    let req_json = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    let resp_raw = start_download_json(&req_json);
+    let resp: Value = serde_json::from_str(&resp_raw).unwrap_or(Value::Null);
+    if resp.get("ok").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(resp
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("فشل بدء التحميل")
+            .to_string());
+    }
+
+    let task = DesktopTask {
+        task_id: task_id.clone(),
+        title: payload.title.clone(),
+        author: payload.author.clone(),
+        platform: payload.platform.clone(),
+        thumbnail_url: payload.thumbnail_url.clone(),
+        source_url: payload.source_url.clone(),
+        video_id: payload.video_id.clone(),
+        format_label: payload.format.label.clone(),
+        ext: display_ext,
+        is_audio: payload.format.is_audio_only,
+        status: "downloading".to_string(),
+        phase: if payload.format.protocol == "hls" {
+            "hls".to_string()
+        } else if payload.format.is_audio_only {
+            "audio".to_string()
+        } else {
+            "video".to_string()
+        },
+        phase_label: phase_label_ar(
+            if payload.format.is_audio_only {
+                "audio"
+            } else {
+                "video"
+            },
+            "downloading",
+        ),
+        downloaded_bytes: 0,
+        total_bytes: payload.format.total_size,
+        progress: 0.0,
+        speed_bps: 0,
+        eta_seconds: 0,
+        output_path: None,
+        audio_path: None,
+        note: None,
+        error: None,
+        created_at: now_epoch_ms(),
+        output_dir: out_dir.to_string_lossy().to_string(),
+        base_file_name: base_name.clone(),
+        format: Some(payload.format.clone()),
+        trim_start: payload.trim_start.clone(),
+        trim_end: payload.trim_end.clone(),
+    };
+
+    if let Ok(mut guard) = TASKS.lock() {
+        guard.insert(task_id.clone(), task.clone());
+    }
+    persist_history_internal();
+
+    let best_thumb = payload
+        .best_thumbnail_url
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| payload.thumbnail_url.clone());
+
+    spawn_task_monitor(
+        task_id,
+        payload.format,
+        payload.title,
+        payload.author,
+        best_thumb,
+        out_dir.to_string_lossy().to_string(),
+        base_name,
+        payload.trim_start,
+        payload.trim_end,
+        settings.embed_cover_art,
+    );
+
+    Ok(task)
+}
+
+#[tauri::command]
+fn get_tasks() -> Vec<DesktopTask> {
+    let mut items: Vec<DesktopTask> = TASKS
+        .lock()
+        .map(|g| g.values().cloned().collect())
+        .unwrap_or_default();
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    items
+}
+
+#[tauri::command]
+fn pause_task(task_id: String) {
+    downloader::pause_task(&task_id);
+    if let Ok(mut guard) = TASKS.lock() {
+        if let Some(t) = guard.get_mut(&task_id) {
+            if t.status == "downloading" {
+                t.status = "paused".to_string();
+                t.phase_label = "متوقف مؤقتاً".to_string();
+                t.speed_bps = 0;
+                t.eta_seconds = 0;
+            }
+        }
+    }
+    persist_history_internal();
+}
+
+#[tauri::command]
+fn resume_task(task_id: String) -> Result<DesktopTask, String> {
+    let existing = TASKS
+        .lock()
+        .ok()
+        .and_then(|g| g.get(&task_id).cloned())
+        .ok_or_else(|| "المهمة غير موجودة".to_string())?;
+    let fmt = existing
+        .format
+        .clone()
+        .ok_or_else(|| "تعذّر استئناف هذه المهمة".to_string())?;
+    let settings = load_settings_internal();
+    let out_dir = if existing.output_dir.is_empty() {
+        settings.download_dir.clone()
+    } else {
+        existing.output_dir.clone()
+    };
+    let base_name = if existing.base_file_name.is_empty() {
+        sanitize_filename(&existing.title)
+    } else {
+        existing.base_file_name.clone()
+    };
+
+    let req = DownloadRequest {
+        task_id: task_id.clone(),
+        source_url: existing.source_url.clone(),
+        video_id: existing.video_id.clone(),
+        output_dir: out_dir.clone(),
+        file_name: base_name.clone(),
+        format: fmt.clone(),
+        concurrency: settings.concurrency.clamp(1, 8),
+        cookies: settings.cookies.clone().filter(|s| !s.trim().is_empty()),
+        hl: Some("ar".to_string()),
+        gl: Some("DZ".to_string()),
+    };
+
+    let req_json = serde_json::to_string(&req).map_err(|e| e.to_string())?;
+    let _ = start_download_json(&req_json);
+
+    let updated = if let Ok(mut guard) = TASKS.lock() {
+        if let Some(t) = guard.get_mut(&task_id) {
+            t.status = "downloading".to_string();
+            t.error = None;
+            t.phase_label = "جاري الاستئناف...".to_string();
+            t.clone()
+        } else {
+            existing.clone()
+        }
+    } else {
+        existing.clone()
+    };
+
+    spawn_task_monitor(
+        task_id,
+        fmt,
+        existing.title,
+        existing.author,
+        existing.thumbnail_url,
+        out_dir,
+        base_name,
+        existing.trim_start,
+        existing.trim_end,
+        settings.embed_cover_art,
+    );
+
+    Ok(updated)
+}
+
+#[tauri::command]
+fn cancel_task(task_id: String) {
+    downloader::cancel_task(&task_id);
+    if let Ok(mut guard) = TASKS.lock() {
+        if let Some(t) = guard.get_mut(&task_id) {
+            t.status = "cancelled".to_string();
+            t.phase_label = "ملغى".to_string();
+            t.speed_bps = 0;
+            t.eta_seconds = 0;
+        }
+    }
+    persist_history_internal();
+}
+
+#[tauri::command]
+fn remove_task(task_id: String) {
+    downloader::cancel_task(&task_id);
+    downloader::remove_task(&task_id);
+    if let Ok(mut guard) = TASKS.lock() {
+        guard.remove(&task_id);
+    }
+    persist_history_internal();
+}
+
+#[tauri::command]
+fn clear_completed_tasks() {
+    if let Ok(mut guard) = TASKS.lock() {
+        guard.retain(|_, v| v.status != "completed" && v.status != "cancelled");
+    }
+    persist_history_internal();
+}
+
+#[tauri::command]
+async fn download_caption(url: String, format: String, title: String, lang: String) -> Result<String, String> {
+    let settings = load_settings_internal();
+    let dir = PathBuf::from(&settings.download_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = format!("{}_{}", sanitize_filename(&title), sanitize_filename(&lang));
+    let out_path = unique_output_path(&dir, &stem, &format);
+    let out_str = out_path.to_string_lossy().to_string();
+    let raw = tokio::task::spawn_blocking(move || download_caption_json(&url, &format, &out_str))
+        .await
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        Ok(v.get("data").and_then(|x| x.as_str()).unwrap_or("").to_string())
+    } else {
+        Err(v.get("error").and_then(|x| x.as_str()).unwrap_or("فشل تحميل الترجمة").to_string())
+    }
+}
+
+#[tauri::command]
+async fn download_thumbnail(url: String, title: String) -> Result<String, String> {
+    let settings = load_settings_internal();
+    let dir = PathBuf::from(&settings.download_dir);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out_path = unique_output_path(&dir, &format!("{title}_cover"), "jpg");
+    let out_str = out_path.to_string_lossy().to_string();
+    let raw = tokio::task::spawn_blocking(move || download_thumbnail_json(&url, &out_str))
+        .await
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        Ok(v.get("data").and_then(|x| x.as_str()).unwrap_or("").to_string())
+    } else {
+        Err(v.get("error").and_then(|x| x.as_str()).unwrap_or("فشل حفظ الغلاف").to_string())
+    }
+}
+
+#[tauri::command]
+async fn refresh_clients_config() -> Result<String, String> {
+    let cache = clients_cache_path().to_string_lossy().to_string();
+    let raw = tokio::task::spawn_blocking(move || refresh_remote_config_json(&cache))
+        .await
+        .map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    if v.get("ok").and_then(|x| x.as_bool()) == Some(true) {
+        Ok(v.get("data").and_then(|x| x.as_str()).unwrap_or("تم التحديث").to_string())
+    } else {
+        Err(v.get("error").and_then(|x| x.as_str()).unwrap_or("تعذّر التحديث").to_string())
+    }
+}
+
+#[tauri::command]
+fn open_file(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if !p.exists() {
+        return Err("الملف غير موجود على القرص".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", &path]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("xdg-open").arg(&path).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    let p = Path::new(&path);
+    if p.is_file() {
+        #[cfg(target_os = "windows")]
+        {
+            let mut cmd = Command::new("explorer");
+            cmd.arg(format!("/select,{}", path));
+            cmd.spawn().map_err(|e| e.to_string())?;
+            return Ok(());
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            if let Some(parent) = p.parent() {
+                Command::new("xdg-open").arg(parent).spawn().map_err(|e| e.to_string())?;
+                return Ok(());
+            }
+        }
+    }
+    let dir = if p.is_dir() {
+        path
+    } else {
+        load_settings_internal().download_dir
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("xdg-open").arg(&dir).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("رابط غير مدعوم".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("cmd");
+        cmd.args(["/C", "start", "", &url]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn init_app_state(app: &AppHandle) {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from(".rustdrop"));
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut guard) = APP_DATA_DIR.lock() {
+        *guard = Some(dir.clone());
+    }
+    load_history_internal();
+    let cache = dir.join("clients.json").to_string_lossy().to_string();
+    remote_config::load_cached(&cache);
+
+    // Warm tokio runtime and silently refresh remote InnerTube client config
+    rustdrop_core::runtime().spawn(async move {
+        let _ = remote_config::refresh_remote_config(Some(&cache)).await;
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            init_app_state(app.handle());
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_desktop_info,
+            check_ffmpeg,
+            load_settings,
+            save_settings,
+            resolve_url,
+            start_download,
+            get_tasks,
+            pause_task,
+            resume_task,
+            cancel_task,
+            remove_task,
+            clear_completed_tasks,
+            download_caption,
+            download_thumbnail,
+            refresh_clients_config,
+            open_file,
+            open_folder,
+            open_external_url
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running RustDrop desktop");
+}

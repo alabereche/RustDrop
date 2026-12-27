@@ -1,0 +1,1007 @@
+(() => {
+  "use strict";
+
+  const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
+  const invoke = hasTauri
+    ? window.__TAURI__.core.invoke
+    : async () => { throw new Error("التطبيق يعمل خارج بيئة Tauri"); };
+  const convertFileSrc = hasTauri && window.__TAURI__.core.convertFileSrc
+    ? window.__TAURI__.core.convertFileSrc
+    : (p) => p;
+  const appWindow = hasTauri && window.__TAURI__.window && window.__TAURI__.window.getCurrentWindow
+    ? window.__TAURI__.window.getCurrentWindow()
+    : null;
+  const tauriDialog = hasTauri && window.__TAURI__.dialog ? window.__TAURI__.dialog : null;
+
+  // ===== State =====
+  let settings = {
+    download_dir: "",
+    default_quality: "1080",
+    concurrency: 4,
+    auto_paste: true,
+    embed_cover_art: true,
+    theme: "system",
+    preferred_client: "auto",
+    cookies: "",
+  };
+  let tasks = [];
+  let currentFilter = "all";
+  let currentVideo = null;
+  let currentMode = "video";
+  let selectedFormatId = null;
+  let currentPlaylist = null;
+  let plMode = "video";
+  let plSelected = new Set();
+  let lastClipboardUrl = "";
+  let dismissedClipboardUrl = "";
+  let pollTimer = null;
+  let playingTaskId = null;
+  let ffmpegAvailable = false;
+
+  // ===== DOM Helpers =====
+  const $ = (id) => document.getElementById(id);
+
+  function fmtBytes(bytes) {
+    if (!bytes || bytes <= 0) return "—";
+    const units = ["B", "KB", "MB", "GB"];
+    let val = bytes;
+    let i = 0;
+    while (val >= 1024 && i < units.length - 1) {
+      val /= 1024;
+      i++;
+    }
+    return `${val >= 100 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+  }
+
+  function fmtSpeed(bps) {
+    if (!bps || bps <= 0) return "";
+    return `${fmtBytes(bps)}/s`;
+  }
+
+  function fmtDuration(sec) {
+    if (!sec || !Number.isFinite(sec) || sec <= 0) return "0:00";
+    const s = Math.floor(sec);
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+    return `${m}:${String(r).padStart(2, "0")}`;
+  }
+
+  function fmtEta(sec) {
+    if (!sec || sec <= 0) return "";
+    if (sec < 60) return `${sec}ث`;
+    const m = Math.floor(sec / 60);
+    const r = sec % 60;
+    if (m < 60) return `${m}د ${r}ث`;
+    const h = Math.floor(m / 60);
+    return `${h}س ${m % 60}د`;
+  }
+
+  function fmtViews(n) {
+    if (!n || n <= 0) return "";
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M مشاهدة`;
+    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K مشاهدة`;
+    return `${n} مشاهدة`;
+  }
+
+  function toast(msg, kind = "info") {
+    const stack = $("toast-stack");
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = "0";
+      el.style.transform = "translateY(8px)";
+      el.style.transition = "all 0.2s ease";
+      setTimeout(() => el.remove(), 220);
+    }, 3400);
+  }
+
+  function looksLikeMediaUrl(str) {
+    if (!str) return false;
+    const t = str.trim();
+    if (t.length < 10) return false;
+    return /https?:\/\/[^\s]+/i.test(t) && /(youtu\.?be|facebook\.com|fb\.watch|tiktok\.com|instagram\.com|instagr\.am|twitter\.com|x\.com|\.mp4|\.mp3|\.m3u8|\.webm)/i.test(t);
+  }
+
+  // ===== Dialog Light-Dismiss Fallback (Modern Web Guidance) =====
+  if (!("closedBy" in HTMLDialogElement.prototype)) {
+    const isOutside = (e, dialog) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+      let pressedOutside = false;
+      dialog.addEventListener("pointerdown", (e) => { pressedOutside = isOutside(e, dialog); });
+      dialog.addEventListener("pointerup", (e) => {
+        if (pressedOutside && isOutside(e, dialog)) dialog.close();
+      });
+    }
+  }
+
+  for (const dialog of document.querySelectorAll("dialog")) {
+    dialog.addEventListener("close", () => {
+      dialog.returnValue = "";
+    });
+  }
+
+  // ===== Window Chrome Controls =====
+  if (appWindow) {
+    $("btn-win-min").addEventListener("click", () => appWindow.minimize());
+    $("btn-win-max").addEventListener("click", () => appWindow.toggleMaximize());
+    $("btn-win-close").addEventListener("click", () => appWindow.close());
+  }
+
+  // ===== Navigation =====
+  const navItems = [...document.querySelectorAll(".nav-item")];
+  const views = {
+    home: $("view-home"),
+    downloads: $("view-downloads"),
+    settings: $("view-settings"),
+  };
+
+  function switchView(name) {
+    for (const btn of navItems) {
+      const active = btn.dataset.view === name;
+      btn.classList.toggle("active", active);
+      if (active) btn.setAttribute("aria-current", "page");
+      else btn.removeAttribute("aria-current");
+    }
+    for (const [key, sec] of Object.entries(views)) {
+      sec.hidden = key !== name;
+      sec.classList.toggle("active", key === name);
+    }
+    if (name === "downloads") renderDownloads();
+    if (name === "home") renderRecent();
+  }
+
+  navItems.forEach((btn) => {
+    btn.addEventListener("click", () => switchView(btn.dataset.view));
+  });
+  $("btn-see-all-downloads").addEventListener("click", () => switchView("downloads"));
+
+  // ===== Theme Control (Modern Web Guidance 3-state <meta name="color-scheme">) =====
+  const colorMeta = document.querySelector('meta[name="color-scheme"]');
+  const sysDarkMq = window.matchMedia("(prefers-color-scheme: dark)");
+
+  function updateSystemThemeLabel() {
+    const sysBtn = $("theme-system-btn");
+    if (sysBtn) {
+      sysBtn.textContent = sysDarkMq.matches ? "النظام (داكن)" : "النظام (فاتح)";
+    }
+  }
+
+  function applyTheme(theme, persist = false) {
+    const val = theme === "light" || theme === "dark" ? theme : "system";
+    colorMeta.content = val === "system" ? "light dark" : val;
+    try {
+      if (val === "system") localStorage.removeItem("color-scheme");
+      else localStorage.setItem("color-scheme", val);
+    } catch (_) {}
+
+    document.querySelectorAll("#theme-selector .seg-btn").forEach((b) => {
+      b.setAttribute("aria-checked", String(b.dataset.theme === val));
+    });
+    updateSystemThemeLabel();
+    if (persist) {
+      settings.theme = val;
+      saveSettingsQuiet();
+    }
+  }
+
+  sysDarkMq.addEventListener("change", updateSystemThemeLabel);
+  window.addEventListener("storage", (e) => {
+    if (e.key === "color-scheme") {
+      applyTheme(e.newValue ?? "system", false);
+    }
+  });
+
+  document.querySelectorAll("#theme-selector .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyTheme(btn.dataset.theme, true));
+  });
+
+  // ===== Settings Persistence =====
+  function syncSettingsUI() {
+    $("setting-dir-display").textContent = settings.download_dir || "";
+    $("setting-concurrency").value = String(settings.concurrency || 4);
+    $("concurrency-badge").textContent = String(settings.concurrency || 4);
+    $("setting-autopaste").checked = Boolean(settings.auto_paste);
+    $("setting-coverart").checked = Boolean(settings.embed_cover_art);
+    $("setting-client").value = settings.preferred_client || "auto";
+    $("setting-cookies").value = settings.cookies || "";
+    applyTheme(settings.theme || "system", false);
+  }
+
+  async function saveSettingsQuiet() {
+    try {
+      settings = await invoke("save_settings", { settings });
+      $("setting-dir-display").textContent = settings.download_dir;
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  }
+
+  $("setting-concurrency").addEventListener("input", (e) => {
+    const v = Number(e.target.value);
+    $("concurrency-badge").textContent = String(v);
+    settings.concurrency = v;
+  });
+  $("setting-concurrency").addEventListener("change", () => saveSettingsQuiet());
+  $("setting-autopaste").addEventListener("change", (e) => {
+    settings.auto_paste = e.target.checked;
+    saveSettingsQuiet();
+  });
+  $("setting-coverart").addEventListener("change", (e) => {
+    settings.embed_cover_art = e.target.checked;
+    saveSettingsQuiet();
+  });
+  $("btn-save-advanced").addEventListener("click", async () => {
+    settings.preferred_client = $("setting-client").value;
+    settings.cookies = $("setting-cookies").value.trim();
+    await saveSettingsQuiet();
+    toast("تم حفظ الإعدادات المتقدمة", "ok");
+  });
+
+  $("btn-pick-dir").addEventListener("click", async () => {
+    try {
+      if (!tauriDialog || !tauriDialog.open) {
+        toast("منتقي المجلدات غير متاح", "err");
+        return;
+      }
+      const picked = await tauriDialog.open({
+        directory: true,
+        multiple: false,
+        defaultPath: settings.download_dir || undefined,
+        title: "اختر مجلد حفظ تحميلات RustDrop",
+      });
+      if (typeof picked === "string" && picked.trim()) {
+        settings.download_dir = picked;
+        await saveSettingsQuiet();
+        toast("تم تحديث مجلد الحفظ", "ok");
+      }
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  const openDlFolder = () => invoke("open_folder", { path: settings.download_dir || "" }).catch((e) => toast(String(e), "err"));
+  $("btn-open-dl-folder").addEventListener("click", openDlFolder);
+  $("btn-open-dir-settings").addEventListener("click", openDlFolder);
+
+  $("btn-refresh-config").addEventListener("click", async () => {
+    const btn = $("btn-refresh-config");
+    btn.disabled = true;
+    btn.textContent = "جاري التحديث...";
+    try {
+      const msg = await invoke("refresh_clients_config");
+      toast(msg, "ok");
+      await refreshDesktopInfo();
+    } catch (e) {
+      toast(`تعذّر التحديث: ${e}`, "err");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "تحديث العملاء الآن";
+    }
+  });
+
+  $("btn-recheck-ffmpeg").addEventListener("click", async () => {
+    await refreshDesktopInfo();
+    toast(ffmpegAvailable ? "FFmpeg جاهز للدمج والقص" : "FFmpeg غير مثبت بعد", ffmpegAvailable ? "ok" : "info");
+  });
+
+  // ===== Desktop Info =====
+  async function refreshDesktopInfo() {
+    try {
+      const info = await invoke("get_desktop_info");
+      $("sidebar-engine-ver").textContent = info.engine_version;
+      $("setting-engine-ver").textContent = info.engine_version;
+      $("sidebar-config-label").textContent = `العملاء: ${info.config_label}`;
+      $("setting-config-label").textContent = info.config_label;
+      ffmpegAvailable = Boolean(info.ffmpeg_available);
+      const ffDot = $("sidebar-ff-dot");
+      ffDot.className = `mini-dot ${ffmpegAvailable ? "ok" : "warn"}`;
+      $("sidebar-ff-label").textContent = ffmpegAvailable ? "FFmpeg متصل وجاهز" : "FFmpeg اختياري (غير مثبت)";
+      $("setting-ffmpeg-status").textContent = ffmpegAvailable ? "متوفر وجاهز" : "غير مثبت";
+      $("ffmpeg-hint").hidden = ffmpegAvailable;
+    } catch (_) {}
+  }
+
+  // ===== URL Input, Paste, Drag & Drop, Smart Clipboard =====
+  const urlInput = $("url-input");
+  const clearUrlBtn = $("btn-clear-url");
+  const homeErr = $("home-error");
+  const dropZone = $("drop-zone");
+
+  function updateClearBtn() {
+    clearUrlBtn.hidden = urlInput.value.trim().length === 0;
+  }
+
+  urlInput.addEventListener("input", () => {
+    updateClearBtn();
+    homeErr.hidden = true;
+  });
+
+  clearUrlBtn.addEventListener("click", () => {
+    urlInput.value = "";
+    updateClearBtn();
+    homeErr.hidden = true;
+    urlInput.focus();
+  });
+
+  $("btn-paste-url").addEventListener("click", async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && text.trim()) {
+        urlInput.value = text.trim();
+        updateClearBtn();
+        homeErr.hidden = true;
+        if (looksLikeMediaUrl(text)) analyzeUrl(text.trim());
+      } else {
+        toast("الحافظة فارغة", "info");
+      }
+    } catch (_) {
+      toast("اضغط Ctrl+V للصق الرابط داخل الحقل", "info");
+      urlInput.focus();
+    }
+  });
+
+  // Drag & Drop URLs
+  ["dragenter", "dragover"].forEach((ev) => {
+    dropZone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropZone.classList.add("drag-over");
+    });
+  });
+  ["dragleave", "drop"].forEach((ev) => {
+    dropZone.addEventListener(ev, (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drag-over");
+    });
+  });
+  dropZone.addEventListener("drop", (e) => {
+    const dropped = e.dataTransfer?.getData("text/uri-list") || e.dataTransfer?.getData("text/plain") || "";
+    if (dropped.trim()) {
+      urlInput.value = dropped.trim();
+      updateClearBtn();
+      analyzeUrl(dropped.trim());
+    }
+  });
+
+  async function checkClipboardBanner() {
+    if (!settings.auto_paste || !hasTauri) return;
+    try {
+      const text = (await navigator.clipboard.readText())?.trim() || "";
+      if (text && text !== lastClipboardUrl && text !== dismissedClipboardUrl && looksLikeMediaUrl(text)) {
+        lastClipboardUrl = text;
+        $("clipboard-url-preview").textContent = text;
+        $("clipboard-banner").hidden = false;
+      }
+    } catch (_) {}
+  }
+
+  window.addEventListener("focus", checkClipboardBanner);
+  $("btn-clip-dismiss").addEventListener("click", () => {
+    dismissedClipboardUrl = lastClipboardUrl;
+    $("clipboard-banner").hidden = true;
+  });
+  $("btn-clip-analyze").addEventListener("click", () => {
+    if (!lastClipboardUrl) return;
+    urlInput.value = lastClipboardUrl;
+    updateClearBtn();
+    $("clipboard-banner").hidden = true;
+    analyzeUrl(lastClipboardUrl);
+  });
+
+  // ===== Resolve URL =====
+  function setAnalyzing(loading) {
+    const btn = $("btn-analyze");
+    btn.disabled = loading;
+    btn.querySelector(".btn-spinner").hidden = !loading;
+    btn.querySelector(".btn-icon").hidden = loading;
+    $("btn-analyze-label").textContent = loading ? "جاري التحليل..." : "تحليل الرابط";
+  }
+
+  $("resolve-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    analyzeUrl(urlInput.value.trim());
+  });
+
+  async function analyzeUrl(rawUrl) {
+    homeErr.hidden = true;
+    if (!rawUrl) {
+      homeErr.textContent = "يرجى إدخال رابط فيديو أو قائمة تشغيل أولاً.";
+      homeErr.hidden = false;
+      urlInput.focus();
+      return;
+    }
+    setAnalyzing(true);
+    try {
+      const rawJson = await invoke("resolve_url", {
+        url: rawUrl,
+        preferredClient: settings.preferred_client !== "auto" ? settings.preferred_client : null,
+        cookies: settings.cookies || null,
+      });
+      const res = JSON.parse(rawJson);
+      if (!res.ok || !res.data) {
+        homeErr.textContent = res.error || "تعذّر تحليل الرابط، تأكد من صحته واتصالك بالإنترنت.";
+        homeErr.hidden = false;
+        return;
+      }
+      if (res.data.kind === "playlist") {
+        openPlaylistModal(res.data);
+      } else {
+        openQualityModal(res.data);
+      }
+    } catch (e) {
+      homeErr.textContent = String(e);
+      homeErr.hidden = false;
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
+  // ===== Quality & Tools Modal =====
+  const qualityDialog = $("quality-dialog");
+  $("qd-close").addEventListener("click", () => qualityDialog.close());
+
+  function openQualityModal(video) {
+    currentVideo = video;
+    currentMode = "video";
+    selectedFormatId = null;
+
+    $("qd-thumb").src = video.thumbnail_url || video.best_thumbnail_url || "logo.png";
+    $("qd-duration").textContent = video.is_live ? "مباشر" : fmtDuration(video.duration_seconds);
+    $("qd-platform").textContent = video.platform || "YouTube";
+    $("qd-video-title").textContent = video.title || "فيديو بدون عنوان";
+    $("qd-author").textContent = video.author || "";
+    $("qd-client-badge").textContent = video.client_used || "DIRECT";
+
+    const viewsText = fmtViews(video.view_count);
+    $("qd-views-badge").textContent = viewsText;
+    $("qd-views-badge").hidden = !viewsText;
+
+    // Captions button
+    const hasCaps = Array.isArray(video.captions) && video.captions.length > 0;
+    $("btn-tool-captions").hidden = !hasCaps;
+    $("captions-drawer").hidden = true;
+    if (hasCaps) {
+      const sel = $("cap-lang-select");
+      sel.innerHTML = "";
+      video.captions.forEach((c, idx) => {
+        const opt = document.createElement("option");
+        opt.value = String(idx);
+        opt.textContent = `${c.name}${c.is_auto ? " (تلقائي)" : ""}`;
+        sel.appendChild(opt);
+      });
+    }
+
+    $("trim-drawer").hidden = true;
+    $("trim-start").value = "";
+    $("trim-end").value = "";
+
+    $("mode-video").setAttribute("aria-selected", "true");
+    $("mode-audio").setAttribute("aria-selected", "false");
+
+    renderFormats();
+    if (!qualityDialog.open) qualityDialog.showModal();
+  }
+
+  function renderFormats() {
+    if (!currentVideo) return;
+    const grid = $("formats-grid");
+    const list = currentMode === "video"
+      ? (currentVideo.video_formats || [])
+      : (currentVideo.audio_formats || []);
+
+    grid.innerHTML = "";
+    if (list.length === 0) {
+      grid.innerHTML = `<div class="qd-note">لا توجد صيغ متاحة في هذا الوضع.</div>`;
+      selectedFormatId = null;
+      $("qd-mux-note").textContent = "";
+      return;
+    }
+
+    if (!list.some((f) => f.id === selectedFormatId)) {
+      // Auto-select best sensible option (1080p or MP3 320/192)
+      const pref = currentMode === "audio"
+        ? (list.find((f) => f.transcode_to === "mp3" && f.target_bitrate === 192) || list[0])
+        : (list.find((f) => f.height === 1080) || list.find((f) => f.height === 720) || list[0]);
+      selectedFormatId = pref.id;
+    }
+
+    for (const fmt of list) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = `fmt-card${fmt.id === selectedFormatId ? " selected" : ""}`;
+      const sizeStr = fmt.total_size > 0 ? fmtBytes(fmt.total_size) : (fmt.transcode_to ? "تحويل تلقائي" : "—");
+      card.innerHTML = `
+        <div class="fmt-info">
+          <strong>${escapeHtml(fmt.label)}</strong>
+          <span>${escapeHtml(fmt.sub_label || fmt.ext.toUpperCase())}</span>
+        </div>
+        <span class="fmt-size">${escapeHtml(sizeStr)}</span>
+      `;
+      card.addEventListener("click", () => {
+        selectedFormatId = fmt.id;
+        renderFormats();
+      });
+      grid.appendChild(card);
+    }
+
+    const activeFmt = list.find((f) => f.id === selectedFormatId);
+    if (activeFmt && activeFmt.needs_muxing) {
+      $("qd-mux-note").textContent = ffmpegAvailable
+        ? "سيتم دمج الفيديو والصوت تلقائياً عبر FFmpeg بدون فقد جودة."
+        : "ملاحظة: FFmpeg غير مثبت — سيُحفظ الفيديو والصوت منفصلين حتى تثبته.";
+    } else if (activeFmt && activeFmt.transcode_to === "mp3") {
+      $("qd-mux-note").textContent = "تحويل MP3 نقي عبر Rust LAME مع دمج صورة الغلاف ووسوم ID3.";
+    } else if (activeFmt && activeFmt.transcode_to === "ogg") {
+      $("qd-mux-note").textContent = "إعادة تغليف OGG Opus بدون أي فقد في الجودة.";
+    } else {
+      $("qd-mux-note").textContent = "جاهز للتحميل السريع المباشر.";
+    }
+  }
+
+  $("mode-video").addEventListener("click", () => {
+    currentMode = "video";
+    selectedFormatId = null;
+    $("mode-video").setAttribute("aria-selected", "true");
+    $("mode-audio").setAttribute("aria-selected", "false");
+    renderFormats();
+  });
+  $("mode-audio").addEventListener("click", () => {
+    currentMode = "audio";
+    selectedFormatId = null;
+    $("mode-video").setAttribute("aria-selected", "false");
+    $("mode-audio").setAttribute("aria-selected", "true");
+    renderFormats();
+  });
+
+  $("btn-tool-captions").addEventListener("click", () => {
+    $("captions-drawer").hidden = !$("captions-drawer").hidden;
+  });
+  $("btn-tool-trim").addEventListener("click", () => {
+    $("trim-drawer").hidden = !$("trim-drawer").hidden;
+  });
+
+  $("btn-tool-thumb").addEventListener("click", async () => {
+    if (!currentVideo) return;
+    const url = currentVideo.best_thumbnail_url || currentVideo.thumbnail_url;
+    if (!url) return toast("لا توجد صورة غلاف", "err");
+    try {
+      const path = await invoke("download_thumbnail", { url, title: currentVideo.title || "cover" });
+      toast(`تم حفظ الغلاف: ${path.split(/[\\/]/).pop()}`, "ok");
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  $("btn-save-caption").addEventListener("click", async () => {
+    if (!currentVideo || !currentVideo.captions?.length) return;
+    const idx = Number($("cap-lang-select").value) || 0;
+    const track = currentVideo.captions[idx];
+    const fmt = $("cap-fmt-select").value || "srt";
+    try {
+      const path = await invoke("download_caption", {
+        url: track.url,
+        format: fmt,
+        title: currentVideo.title || "caption",
+        lang: track.language_code || "ar",
+      });
+      toast(`تم حفظ الترجمة: ${path.split(/[\\/]/).pop()}`, "ok");
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  $("btn-confirm-download").addEventListener("click", async () => {
+    if (!currentVideo) return;
+    const list = currentMode === "video" ? currentVideo.video_formats : currentVideo.audio_formats;
+    const fmt = (list || []).find((f) => f.id === selectedFormatId);
+    if (!fmt) return toast("اختر صيغة أولاً", "err");
+
+    try {
+      await invoke("start_download", {
+        payload: {
+          source_url: currentVideo.source_url,
+          video_id: currentVideo.video_id,
+          title: currentVideo.title,
+          author: currentVideo.author,
+          platform: currentVideo.platform || "YouTube",
+          thumbnail_url: currentVideo.thumbnail_url || "",
+          best_thumbnail_url: currentVideo.best_thumbnail_url || "",
+          format: fmt,
+          trim_start: $("trim-start").value.trim() || null,
+          trim_end: $("trim-end").value.trim() || null,
+        },
+      });
+      qualityDialog.close();
+      toast("بدأ التحميل!", "ok");
+      switchView("downloads");
+      await pollTasks();
+    } catch (e) {
+      toast(String(e), "err");
+    }
+  });
+
+  // ===== Playlist Batch Modal =====
+  const plDialog = $("playlist-dialog");
+  $("pl-close").addEventListener("click", () => plDialog.close());
+
+  function openPlaylistModal(pl) {
+    currentPlaylist = pl;
+    plMode = "video";
+    plSelected = new Set((pl.items || []).map((i) => i.video_id));
+    $("pl-title").textContent = pl.title || "قائمة التشغيل";
+    $("pl-subtitle").textContent = `${pl.author || ""} • ${pl.item_count || pl.items.length} مقطع`;
+    $("pl-mode-video").classList.add("active");
+    $("pl-mode-audio").classList.remove("active");
+    renderPlaylistItems();
+    if (!plDialog.open) plDialog.showModal();
+  }
+
+  function renderPlaylistItems() {
+    if (!currentPlaylist) return;
+    const box = $("pl-items");
+    box.innerHTML = "";
+    for (const item of currentPlaylist.items || []) {
+      const row = document.createElement("label");
+      row.className = "pl-row";
+      const checked = plSelected.has(item.video_id);
+      row.innerHTML = `
+        <input type="checkbox" ${checked ? "checked" : ""} />
+        <img src="${escapeAttr(item.thumbnail_url || "logo.png")}" alt="" loading="lazy" />
+        <div class="pl-row-info">
+          <strong>${escapeHtml(item.title)}</strong>
+          <span>${escapeHtml(item.author || "")} • ${fmtDuration(item.duration_seconds)}</span>
+        </div>
+      `;
+      row.querySelector("input").addEventListener("change", (e) => {
+        if (e.target.checked) plSelected.add(item.video_id);
+        else plSelected.delete(item.video_id);
+        updatePlCount();
+      });
+      box.appendChild(row);
+    }
+    updatePlCount();
+  }
+
+  function updatePlCount() {
+    $("pl-count-note").textContent = `تم تحديد ${plSelected.size} عناصر`;
+    $("btn-pl-download").disabled = plSelected.size === 0;
+  }
+
+  $("pl-mode-video").addEventListener("click", () => {
+    plMode = "video";
+    $("pl-mode-video").classList.add("active");
+    $("pl-mode-audio").classList.remove("active");
+  });
+  $("pl-mode-audio").addEventListener("click", () => {
+    plMode = "audio";
+    $("pl-mode-video").classList.remove("active");
+    $("pl-mode-audio").classList.add("active");
+  });
+  $("btn-pl-toggle-all").addEventListener("click", () => {
+    if (!currentPlaylist) return;
+    const allIds = (currentPlaylist.items || []).map((i) => i.video_id);
+    if (plSelected.size === allIds.length) plSelected.clear();
+    else plSelected = new Set(allIds);
+    renderPlaylistItems();
+  });
+
+  $("btn-pl-download").addEventListener("click", async () => {
+    if (!currentPlaylist || plSelected.size === 0) return;
+    const picked = (currentPlaylist.items || []).filter((i) => plSelected.has(i.video_id));
+    plDialog.close();
+    switchView("downloads");
+    toast(`جاري إضافة ${picked.length} عناصر للتحميل...`, "info");
+
+    for (const item of picked) {
+      try {
+        const raw = await invoke("resolve_url", {
+          url: item.url,
+          preferredClient: settings.preferred_client !== "auto" ? settings.preferred_client : null,
+          cookies: settings.cookies || null,
+        });
+        const res = JSON.parse(raw);
+        if (!res.ok || !res.data || res.data.kind !== "video") continue;
+        const v = res.data;
+        const list = plMode === "audio" ? v.audio_formats : v.video_formats;
+        const fmt = plMode === "audio"
+          ? (list.find((f) => f.transcode_to === "mp3" && f.target_bitrate === 192) || list[0])
+          : (list.find((f) => f.height === 1080) || list.find((f) => f.height === 720) || list[0]);
+        if (!fmt) continue;
+        await invoke("start_download", {
+          payload: {
+            source_url: v.source_url,
+            video_id: v.video_id,
+            title: v.title,
+            author: v.author,
+            platform: v.platform || "YouTube",
+            thumbnail_url: v.thumbnail_url || "",
+            best_thumbnail_url: v.best_thumbnail_url || "",
+            format: fmt,
+            trim_start: null,
+            trim_end: null,
+          },
+        });
+      } catch (_) {}
+    }
+    await pollTasks();
+  });
+
+  // ===== Downloads Tabs (ARIA keyboard arrow nav) =====
+  const tabBtns = [...document.querySelectorAll("#dl-filter-tabs .tab-btn")];
+  const dlListEl = $("downloads-list");
+
+  function setFilterTab(btn, focus = false) {
+    currentFilter = btn.dataset.filter;
+    for (const t of tabBtns) {
+      t.setAttribute("aria-selected", String(t === btn));
+    }
+    dlListEl.setAttribute("aria-labelledby", btn.id);
+    if (focus) btn.focus();
+    renderDownloads();
+  }
+
+  tabBtns.forEach((btn, idx) => {
+    btn.addEventListener("click", () => setFilterTab(btn));
+    btn.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault();
+        const dir = e.key === "ArrowLeft" ? 1 : -1; // RTL arrow direction
+        const next = tabBtns[(idx + dir + tabBtns.length) % tabBtns.length];
+        setFilterTab(next, true);
+      }
+    });
+  });
+
+  $("btn-clear-completed").addEventListener("click", async () => {
+    await invoke("clear_completed_tasks").catch(() => {});
+    await pollTasks();
+    toast("تم مسح العناصر المكتملة", "ok");
+  });
+
+  // ===== Polling & Rendering Downloads =====
+  async function pollTasks() {
+    if (!hasTauri) return;
+    try {
+      const next = await invoke("get_tasks");
+      if (Array.isArray(next)) {
+        tasks = next;
+        updateBadges();
+        if (!views.downloads.hidden) renderDownloads();
+        if (!views.home.hidden) renderRecent();
+      }
+    } catch (_) {}
+  }
+
+  function updateBadges() {
+    const activeCount = tasks.filter((t) => t.status === "downloading" || t.status === "processing").length;
+    const badge = $("nav-dl-badge");
+    badge.textContent = String(activeCount);
+    badge.hidden = activeCount === 0;
+  }
+
+  function filteredTasks() {
+    if (currentFilter === "active") {
+      return tasks.filter((t) => t.status === "downloading" || t.status === "processing");
+    }
+    if (currentFilter === "completed") {
+      return tasks.filter((t) => t.status === "completed");
+    }
+    if (currentFilter === "paused") {
+      return tasks.filter((t) => t.status === "paused" || t.status === "failed" || t.status === "cancelled");
+    }
+    return tasks;
+  }
+
+  function renderRecent() {
+    const sec = $("recent-section");
+    const grid = $("recent-grid");
+    const done = tasks.filter((t) => t.status === "completed").slice(0, 6);
+    sec.hidden = done.length === 0;
+    if (done.length === 0) return;
+
+    grid.innerHTML = "";
+    for (const t of done) {
+      const card = document.createElement("div");
+      card.className = "recent-card glass-panel";
+      card.innerHTML = `
+        <img src="${escapeAttr(t.thumbnail_url || "logo.png")}" alt="" loading="lazy" />
+        <div class="recent-info">
+          <strong>${escapeHtml(t.title)}</strong>
+          <span>${escapeHtml(t.ext.toUpperCase())} • ${escapeHtml(fmtBytes(t.total_bytes))}</span>
+        </div>
+      `;
+      card.addEventListener("click", () => {
+        if (t.output_path) {
+          if (isAudioFile(t.output_path, t.ext)) playInMiniPlayer(t);
+          else invoke("open_file", { path: t.output_path }).catch((e) => toast(String(e), "err"));
+        }
+      });
+      grid.appendChild(card);
+    }
+  }
+
+  function renderDownloads() {
+    const list = filteredTasks();
+    const empty = $("downloads-empty");
+    dlListEl.innerHTML = "";
+    empty.hidden = list.length > 0;
+    if (list.length === 0) return;
+
+    for (const t of list) {
+      const card = document.createElement("article");
+      card.className = "dl-card glass-panel";
+
+      const isActive = t.status === "downloading" || t.status === "processing";
+      const pct = Math.min(100, Math.max(0, Math.round((t.progress || 0) * 100)));
+      const phaseCls = t.status === "completed" ? "ok" : (t.status === "failed" || t.status === "cancelled" ? "err" : (t.status === "processing" ? "work" : ""));
+
+      const metaParts = [
+        `<span class="phase-badge ${phaseCls}">${escapeHtml(t.phase_label || t.status)}</span>`,
+        `<span>${escapeHtml(t.format_label || t.ext.toUpperCase())}</span>`,
+      ];
+      if (t.total_bytes > 0) {
+        metaParts.push(`<span dir="ltr">${escapeHtml(isActive ? `${fmtBytes(t.downloaded_bytes)} / ${fmtBytes(t.total_bytes)}` : fmtBytes(t.total_bytes))}</span>`);
+      }
+      if (t.status === "downloading" && t.speed_bps > 0) {
+        metaParts.push(`<span dir="ltr">${escapeHtml(fmtSpeed(t.speed_bps))}</span>`);
+      }
+      if (t.status === "downloading" && t.eta_seconds > 0) {
+        metaParts.push(`<span>متبقٍ ${escapeHtml(fmtEta(t.eta_seconds))}</span>`);
+      }
+      if (isActive) {
+        metaParts.push(`<span dir="ltr">${pct}%</span>`);
+      }
+
+      const progressHtml = isActive
+        ? (t.status === "processing" || (t.total_bytes === 0 && t.progress <= 0.01)
+            ? `<progress class="dl-progress" aria-label="تقدّم ${escapeAttr(t.title)}"></progress>`
+            : `<progress class="dl-progress" max="100" value="${pct}" aria-label="تقدّم ${escapeAttr(t.title)}"></progress>`)
+        : "";
+
+      const noteHtml = t.note ? `<div class="dl-note">${escapeHtml(t.note)}</div>` : "";
+      const errHtml = t.error ? `<div class="dl-err">${escapeHtml(t.error)}</div>` : "";
+
+      const actions = [];
+      if (t.status === "downloading") {
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="cancel" title="إلغاء" aria-label="إلغاء">✕</button>`);
+      } else if (t.status === "paused" || t.status === "failed") {
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="resume" title="استئناف" aria-label="استئناف">▶</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="حذف من القائمة" aria-label="حذف">🗑</button>`);
+      } else if (t.status === "completed") {
+        if (t.output_path && isAudioFile(t.output_path, t.ext)) {
+          actions.push(`<button type="button" class="icon-btn-sm" data-act="play" title="تشغيل في المشغل المصغّر" aria-label="تشغيل الصوت">♪</button>`);
+        }
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="تشغيل الملف" aria-label="فتح الملف">▶</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="عرض في المجلد" aria-label="عرض في المجلد">📁</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة من السجل" aria-label="إزالة">✕</button>`);
+      } else {
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة" aria-label="إزالة">✕</button>`);
+      }
+
+      card.innerHTML = `
+        <div class="dl-thumb-wrap">
+          <img src="${escapeAttr(t.thumbnail_url || "logo.png")}" alt="" loading="lazy" />
+          <span class="dl-ext-pill">${escapeHtml(t.ext || "mp4")}</span>
+        </div>
+        <div class="dl-main">
+          <h2 class="dl-title" title="${escapeAttr(t.title)}">${escapeHtml(t.title)}</h2>
+          <div class="dl-meta">${metaParts.join("")}</div>
+          ${progressHtml}
+          ${noteHtml}
+          ${errHtml}
+        </div>
+        <div class="dl-actions">${actions.join("")}</div>
+      `;
+
+      card.querySelectorAll("[data-act]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const act = btn.dataset.act;
+          try {
+            if (act === "pause") await invoke("pause_task", { taskId: t.task_id });
+            else if (act === "cancel") await invoke("cancel_task", { taskId: t.task_id });
+            else if (act === "resume") await invoke("resume_task", { taskId: t.task_id });
+            else if (act === "remove") await invoke("remove_task", { taskId: t.task_id });
+            else if (act === "play") playInMiniPlayer(t);
+            else if (act === "open" && t.output_path) await invoke("open_file", { path: t.output_path });
+            else if (act === "folder") await invoke("open_folder", { path: t.output_path || settings.download_dir });
+            await pollTasks();
+          } catch (e) {
+            toast(String(e), "err");
+          }
+        });
+      });
+
+      dlListEl.appendChild(card);
+    }
+  }
+
+  function isAudioFile(path, ext) {
+    const e = (ext || path.split(".").pop() || "").toLowerCase();
+    return ["mp3", "m4a", "ogg", "opus", "wav", "aac", "flac"].includes(e);
+  }
+
+  // ===== Mini Audio Player =====
+  const mpEl = $("mini-player");
+  const mpAudio = $("mp-audio");
+  const mpPlayBtn = $("mp-play-btn");
+  const mpSeek = $("mp-seek");
+
+  function playInMiniPlayer(task) {
+    if (!task.output_path) return;
+    playingTaskId = task.task_id;
+    $("mp-thumb").src = task.thumbnail_url || "logo.png";
+    $("mp-title").textContent = task.title;
+    $("mp-sub").textContent = `${task.author || "RustDrop"} • ${task.ext.toUpperCase()}`;
+    mpAudio.src = convertFileSrc(task.output_path);
+    mpEl.hidden = false;
+    mpAudio.play().catch((e) => toast(`تعذّر تشغيل الصوت: ${e}`, "err"));
+  }
+
+  function syncPlayerIcons() {
+    const paused = mpAudio.paused;
+    $("mp-icon-play").hidden = !paused;
+    $("mp-icon-pause").hidden = paused;
+  }
+
+  mpPlayBtn.addEventListener("click", () => {
+    if (mpAudio.paused) mpAudio.play().catch(() => {});
+    else mpAudio.pause();
+  });
+  mpAudio.addEventListener("play", syncPlayerIcons);
+  mpAudio.addEventListener("pause", syncPlayerIcons);
+  mpAudio.addEventListener("timeupdate", () => {
+    if (Number.isFinite(mpAudio.duration) && mpAudio.duration > 0) {
+      mpSeek.value = String((mpAudio.currentTime / mpAudio.duration) * 100);
+      $("mp-time-cur").textContent = fmtDuration(mpAudio.currentTime);
+      $("mp-time-dur").textContent = fmtDuration(mpAudio.duration);
+    }
+  });
+  mpSeek.addEventListener("input", () => {
+    if (Number.isFinite(mpAudio.duration) && mpAudio.duration > 0) {
+      mpAudio.currentTime = (Number(mpSeek.value) / 100) * mpAudio.duration;
+    }
+  });
+  $("mp-close").addEventListener("click", () => {
+    mpAudio.pause();
+    mpAudio.removeAttribute("src");
+    mpAudio.load();
+    mpEl.hidden = true;
+    playingTaskId = null;
+  });
+
+  // ===== Escaping =====
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    }[c]));
+  }
+  function escapeAttr(s) {
+    return escapeHtml(s);
+  }
+
+  // ===== Init =====
+  async function init() {
+    updateSystemThemeLabel();
+    if (hasTauri) {
+      try {
+        settings = await invoke("load_settings");
+        syncSettingsUI();
+      } catch (_) {}
+      await refreshDesktopInfo();
+      await pollTasks();
+      pollTimer = setInterval(pollTasks, 650);
+      setTimeout(checkClipboardBanner, 700);
+    } else {
+      syncSettingsUI();
+    }
+  }
+
+  init();
+})();
