@@ -11,6 +11,11 @@
       if (saved === "light" || saved === "dark") {
         document.querySelector('meta[name="color-scheme"]').content = saved;
       }
+      const savedLang = localStorage.getItem("rd_lang");
+      if (savedLang === "en" || savedLang === "ar") {
+        document.documentElement.lang = savedLang;
+        document.documentElement.dir = savedLang === "en" ? "ltr" : "rtl";
+      }
     } catch (_) {}
   </script>
   <link rel="stylesheet" href="styles.css" />
@@ -32,16 +37,16 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.5.2</span>
+        <span class="version-pill">v1.5.3</span>
       </div>
       <div class="titlebar-controls">
-        <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير">
+        <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير" data-i18n-title="win_min">
           <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2 6h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
-        <button type="button" class="win-btn" id="btn-win-max" aria-label="تكبير أو استعادة النافذة" title="تكبير">
+        <button type="button" class="win-btn" id="btn-win-max" aria-label="تكبير أو استعادة النافذة" title="تكبير" data-i18n-title="win_max">
           <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
         </button>
-        <button type="button" class="win-btn win-close" id="btn-win-close" aria-label="إغلاق التطبيق" title="إغلاق">
+        <button type="button" class="win-btn win-close" id="btn-win-close" aria-label="إغلاق التطبيق" title="إغلاق" data-i18n-title="win_close">
           <svg viewBox="0 0 12 12" width="11" height="11" aria-hidden="true"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>
       </div>
@@ -57,7 +62,7 @@
           </div>
           <div class="brand-meta">
             <strong>RustDrop</strong>
-            <span>محرّك راست نقي</span>
+            <span data-i18n="sidebar_sub">محرّك راست نقي</span>
           </div>
         </div>
 
@@ -66,14 +71,14 @@
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.8V20a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9.8"/></svg>
             </span>
-            <span class="nav-label">الرئيسية</span>
+            <span class="nav-label" data-i18n="nav_home">الرئيسية</span>
           </button>
 
           <button type="button" class="nav-item" data-view="downloads">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
             </span>
-            <span class="nav-label">التحميلات</span>
+            <span class="nav-label" data-i18n="nav_downloads">التحميلات</span>
             <span class="nav-badge" id="nav-dl-badge" hidden>0</span>
           </button>
 
@@ -81,7 +86,7 @@
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
             </span>
-            <span class="nav-label">التورنت</span>
+            <span class="nav-label" data-i18n="nav_torrent">التورنت</span>
             <span class="nav-badge" id="nav-torrent-badge" hidden>0</span>
           </button>
 
@@ -89,14 +94,14 @@
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.3 6.3"/><path d="M12 12 5.7 18.3"/></svg>
             </span>
-            <span class="nav-label">محوّل الصيغ</span>
+            <span class="nav-label" data-i18n="nav_converter">محوّل الصيغ</span>
           </button>
 
           <button type="button" class="nav-item" data-view="settings">
             <span class="nav-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             </span>
-            <span class="nav-label">الإعدادات</span>
+            <span class="nav-label" data-i18n="nav_settings">الإعدادات</span>
           </button>
         </nav>
 
@@ -119,7 +124,7 @@
 
         <button type="button" class="quick-folder-btn glass-chip" id="btn-open-dl-folder">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-          <span>فتح مجلد التحميلات</span>
+          <span data-i18n="open_dl_folder">فتح مجلد التحميلات</span>
         </button>
       </aside>
 
@@ -132,8 +137,8 @@
               <span class="pulse-dot" aria-hidden="true"></span>
               <span>YouTube • Facebook • TikTok • Instagram • X</span>
             </div>
-            <h1 id="home-heading" class="hero-title">حمّل أي فيديو أو صوت بدقة فائقة</h1>
-            <p class="hero-subtitle">واجهة زجاجية فائقة النقاء تعمل بمحرّك Rust نقي مع دعم 4K و MP3 320 مع الغلاف و OGG و WAV والترجمة وقص المقاطع.</p>
+            <h1 id="home-heading" class="hero-title" data-i18n="home_title">حمّل أي فيديو أو صوت بدقة فائقة</h1>
+            <p class="hero-subtitle" data-i18n="home_subtitle">واجهة زجاجية فائقة النقاء تعمل بمحرّك Rust نقي مع دعم 4K و MP3 320 مع الغلاف و OGG و WAV والترجمة وقص المقاطع.</p>
           </div>
 
           <!-- Smart Clipboard Prompt -->
@@ -143,12 +148,12 @@
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
               </span>
               <div class="clip-text">
-                <strong>تم رصد رابط جديد في الحافظة</strong>
+                <strong data-i18n="clip_detected">تم رصد رابط جديد في الحافظة</strong>
                 <span id="clipboard-url-preview" dir="ltr"></span>
               </div>
             </div>
             <div class="clipboard-actions">
-              <button type="button" class="btn-primary-sm" id="btn-clip-analyze">تحليل الآن</button>
+              <button type="button" class="btn-primary-sm" id="btn-clip-analyze" data-i18n="clip_analyze">تحليل الآن</button>
               <button type="button" class="icon-btn-sm" id="btn-clip-dismiss" aria-label="إخفاء">
                 <svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
               </button>
@@ -169,21 +174,21 @@
                   dir="ltr"
                   autocomplete="off"
                   spellcheck="false"
-                  placeholder="https://youtube.com/watch?v=...  أو  TikTok / Facebook / Instagram / X"
+                  placeholder="https://youtube.com/watch?v=...  أو  TikTok / Facebook / Instagram / X" data-i18n-placeholder="url_placeholder"
                 />
                 <button type="button" class="well-action" id="btn-clear-url" aria-label="مسح الرابط" hidden>
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
                 </button>
                 <button type="button" class="well-paste glass-chip" id="btn-paste-url">
                   <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
-                  <span>لصق</span>
+                  <span data-i18n="paste">لصق</span>
                 </button>
               </div>
 
               <button type="submit" class="btn-glow" id="btn-analyze">
                 <span class="btn-spinner" aria-hidden="true" hidden></span>
                 <svg class="btn-icon" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-                <span id="btn-analyze-label">تحليل الرابط</span>
+                <span id="btn-analyze-label" data-i18n="analyze_btn">تحليل الرابط</span>
               </button>
             </form>
 
@@ -192,9 +197,9 @@
               <span class="cap-pill">MP3 320 + ID3</span>
               <span class="cap-pill">OGG Opus</span>
               <span class="cap-pill">WAV Studio</span>
-              <span class="cap-pill">ترجمة SRT / VTT</span>
-              <span class="cap-pill">قص مقطع</span>
-              <span class="cap-pill">قوائم التشغيل</span>
+              <span class="cap-pill" data-i18n="cap_subs">ترجمة SRT / VTT</span>
+              <span class="cap-pill" data-i18n="cap_trim">قص مقطع</span>
+              <span class="cap-pill" data-i18n="cap_playlists">قوائم التشغيل</span>
             </div>
 
             <div class="error-inline" id="home-error" role="alert" hidden></div>
@@ -207,8 +212,8 @@
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
               </div>
               <div>
-                <h2>تقسيم ذكي متعدد الاتصالات</h2>
-                <p>تحميل متوازٍ بقطع 2MB مع استئناف تلقائي وإعادة تجديد الروابط المنتهية.</p>
+                <h2 data-i18n="feat1_title">تقسيم ذكي متعدد الاتصالات</h2>
+                <p data-i18n="feat1_desc">تحميل متوازٍ بقطع 2MB مع استئناف تلقائي وإعادة تجديد الروابط المنتهية.</p>
               </div>
             </article>
             <article class="feat-card glass-panel">
@@ -216,8 +221,8 @@
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
               </div>
               <div>
-                <h2>صوت حقيقي مع غلاف الألبوم</h2>
-                <p>ترميز MP3 عبر LAME نقي مع وسوم ID3v2.3 العربية وصورة الغلاف المدمجة.</p>
+                <h2 data-i18n="feat2_title">صوت حقيقي مع غلاف الألبوم</h2>
+                <p data-i18n="feat2_desc">ترميز MP3 عبر LAME نقي مع وسوم ID3v2.3 العربية وصورة الغلاف المدمجة.</p>
               </div>
             </article>
             <article class="feat-card glass-panel">
@@ -225,8 +230,8 @@
                 <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
               </div>
               <div>
-                <h2>نظام ضد التوقف السحابي</h2>
-                <p>سلسلة عملاء YouTube محدّثة عن بُعد عبر GitHub بدون حاجة لإعادة التثبيت.</p>
+                <h2 data-i18n="feat3_title">نظام ضد التوقف السحابي</h2>
+                <p data-i18n="feat3_desc">سلسلة عملاء YouTube محدّثة عن بُعد عبر GitHub بدون حاجة لإعادة التثبيت.</p>
               </div>
             </article>
           </div>
@@ -234,8 +239,8 @@
           <!-- Recent Downloads -->
           <div class="section-block" id="recent-section" hidden>
             <div class="section-head">
-              <h2>آخر الملفات المحمّلة</h2>
-              <button type="button" class="link-btn" id="btn-see-all-downloads">عرض الكل</button>
+              <h2 data-i18n="recent_title">آخر الملفات المحمّلة</h2>
+              <button type="button" class="link-btn" id="btn-see-all-downloads" data-i18n="see_all">عرض الكل</button>
             </div>
             <div class="recent-grid" id="recent-grid"></div>
           </div>
@@ -245,20 +250,20 @@
         <section class="view" id="view-downloads" aria-labelledby="downloads-heading" hidden>
           <div class="view-header">
             <div>
-              <h1 id="downloads-heading" class="page-title">التحميلات</h1>
-              <p class="page-subtitle">تابع السرعة والتقدم، وشغّل الملفات الصوتية مباشرة داخل التطبيق.</p>
+              <h1 id="downloads-heading" class="page-title" data-i18n="dl_title">التحميلات</h1>
+              <p class="page-subtitle" data-i18n="dl_subtitle">تابع السرعة والتقدم، وشغّل الملفات الصوتية مباشرة داخل التطبيق.</p>
             </div>
             <button type="button" class="glass-chip action-chip" id="btn-clear-completed">
               <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/></svg>
-              <span>مسح المكتمل</span>
+              <span data-i18n="clear_completed">مسح المكتمل</span>
             </button>
           </div>
 
           <div class="filter-bar neu-well" role="tablist" aria-label="تصفية التحميلات" id="dl-filter-tabs">
-            <button type="button" role="tab" class="tab-btn" data-filter="all" aria-selected="true" id="tab-all">الكل</button>
-            <button type="button" role="tab" class="tab-btn" data-filter="active" aria-selected="false" id="tab-active">نشط</button>
-            <button type="button" role="tab" class="tab-btn" data-filter="completed" aria-selected="false" id="tab-completed">مكتمل</button>
-            <button type="button" role="tab" class="tab-btn" data-filter="paused" aria-selected="false" id="tab-paused">متوقف</button>
+            <button type="button" role="tab" class="tab-btn" data-filter="all" aria-selected="true" id="tab-all" data-i18n="tab_all">الكل</button>
+            <button type="button" role="tab" class="tab-btn" data-filter="active" aria-selected="false" id="tab-active" data-i18n="tab_active">نشط</button>
+            <button type="button" role="tab" class="tab-btn" data-filter="completed" aria-selected="false" id="tab-completed" data-i18n="tab_completed">مكتمل</button>
+            <button type="button" role="tab" class="tab-btn" data-filter="paused" aria-selected="false" id="tab-paused" data-i18n="tab_paused">متوقف</button>
           </div>
 
           <div class="downloads-list" id="downloads-list" role="tabpanel" aria-labelledby="tab-all"></div>
@@ -266,8 +271,8 @@
             <div class="empty-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
             </div>
-            <h2>لا توجد تحميلات بعد</h2>
-            <p>الصق أي رابط فيديو أو صوت في الصفحة الرئيسية للبدء فوراً.</p>
+            <h2 data-i18n="dl_empty_title">لا توجد تحميلات بعد</h2>
+            <p data-i18n="dl_empty_desc">الصق أي رابط فيديو أو صوت في الصفحة الرئيسية للبدء فوراً.</p>
           </div>
         </section>
 
@@ -275,13 +280,13 @@
         <section class="view" id="view-torrent" aria-labelledby="torrent-heading" hidden>
           <div class="view-header">
             <div>
-              <h1 id="torrent-heading" class="page-title">التورنت الذكي</h1>
-              <p class="page-subtitle">محرك BitTorrent نقي بلغة Rust مع اختيار الملفات قبل البدء، استكمال، بدء إجباري، ورفع خفيف تلقائي.</p>
+              <h1 id="torrent-heading" class="page-title" data-i18n="tr_title">التورنت الذكي</h1>
+              <p class="page-subtitle" data-i18n="tr_subtitle">محرك BitTorrent نقي بلغة Rust مع اختيار الملفات قبل البدء، استكمال، بدء إجباري، ورفع خفيف تلقائي.</p>
             </div>
             <div class="btn-row" style="gap:8px;">
               <button type="button" class="glass-chip action-chip" id="btn-torrent-pause-all" hidden>
                 <svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.4"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.4"/></svg>
-                <span>إيقاف الكل</span>
+                <span data-i18n="tr_pause_all">إيقاف الكل</span>
               </button>
               <button type="button" class="glass-chip action-chip" id="btn-torrent-settings-jump">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
@@ -309,15 +314,15 @@
                   <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
                 </button>
                 <button type="button" class="well-paste glass-chip" id="btn-paste-torrent">
-                  <span>لصق</span>
+                  <span data-i18n="paste">لصق</span>
                 </button>
                 <button type="button" class="well-paste glass-chip" id="btn-pick-torrent">
-                  <span>ملف <span dir="ltr">.torrent</span></span>
+                  <span><span data-i18n="tr_pick_file">ملف</span> <span dir="ltr">.torrent</span></span>
                 </button>
               </div>
               <button type="submit" class="btn-glow" id="btn-inspect-torrent">
                 <span class="btn-spinner" aria-hidden="true" hidden></span>
-                <span id="btn-inspect-torrent-label">فحص التورنت</span>
+                <span id="btn-inspect-torrent-label" data-i18n="tr_inspect_btn">فحص التورنت</span>
               </button>
             </form>
             <div class="error-inline" id="torrent-error" role="alert" hidden></div>
@@ -328,8 +333,8 @@
             <div class="empty-icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
             </div>
-            <h2>لا توجد مهام تورنت حالياً</h2>
-            <p>أضف رابط <span dir="ltr">magnet</span> أو ملف <span dir="ltr">.torrent</span> لعرض قائمة الملفات واختيار ما تريد تنزيله فقط.</p>
+            <h2 data-i18n="tr_empty_title">لا توجد مهام تورنت حالياً</h2>
+            <p data-i18n="tr_empty_desc">أضف رابط magnet أو ملف .torrent لعرض قائمة الملفات واختيار ما تريد تنزيله فقط.</p>
           </div>
         </section>
 
@@ -337,8 +342,8 @@
         <section class="view" id="view-converter" aria-labelledby="converter-heading" hidden>
           <div class="view-header">
             <div>
-              <h1 id="converter-heading" class="page-title">محوّل الصيغ الدائري الذكي</h1>
-              <p class="page-subtitle">اختر أو اسحب أي صورة أو صوت أو فيديو أو ملف نصي لتظهر لك الصيغ المناسبة فوراً — وتُحفظ النسخة بجانب الملف الأصلي.</p>
+              <h1 id="converter-heading" class="page-title" data-i18n="conv_title">محوّل الصيغ الدائري الذكي</h1>
+              <p class="page-subtitle" data-i18n="conv_subtitle">اختر أو اسحب أي صورة أو صوت أو فيديو أو ملف نصي لتظهر لك الصيغ المناسبة فوراً — وتُحفظ النسخة بجانب الملف الأصلي.</p>
             </div>
           </div>
 
@@ -347,10 +352,10 @@
               <div class="conv-drop-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.3 6.3"/><path d="M12 12 5.7 18.3"/></svg>
               </div>
-              <h2>اختر ملفاً للتحويل الفوري</h2>
-              <p>يُعرَف نوع الملف تلقائياً ويُظهر الدائرة الذكية الصيغ الأنسب له (صور، صوتيات، فيديوهات، مستندات).</p>
+              <h2 data-i18n="conv_pick_title">اختر ملفاً للتحويل الفوري</h2>
+              <p data-i18n="conv_pick_desc">يُعرَف نوع الملف تلقائياً وتُظهر الدائرة الذكية الصيغ الأنسب له (صور، صوتيات، فيديوهات، مستندات).</p>
               <div class="btn-row" style="justify-content:center;">
-                <button type="button" class="btn-glow" id="btn-conv-pick">اختيار ملف من الجهاز</button>
+                <button type="button" class="btn-glow" id="btn-conv-pick" data-i18n="conv_pick_btn">اختيار ملف من الجهاز</button>
               </div>
               <div class="capability-strip" style="justify-content:center;">
                 <span class="cap-pill">JPG • PNG • WEBP • PDF</span>
@@ -364,7 +369,7 @@
               </div>
               <div class="wheel-result-bar neu-well" id="conv-result-bar" hidden>
                 <span id="conv-result-text">تم التحويل</span>
-                <button type="button" class="btn-primary-sm" id="btn-conv-open-folder">عرض في المجلد</button>
+                <button type="button" class="btn-primary-sm" id="btn-conv-open-folder" data-i18n="conv_show_folder">عرض في المجلد</button>
               </div>
             </div>
 
@@ -386,10 +391,10 @@
                   <strong id="inline-center-badge">
                     <svg class="ui-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>
                   </strong>
-                  <span id="inline-center-sub">اختر ملفاً</span>
+                  <span id="inline-center-sub" data-i18n="conv_choose_file">اختر ملفاً</span>
                 </div>
               </div>
-              <p class="card-desc small" style="text-align:center;">
+              <p class="card-desc small" style="text-align:center;" data-i18n-html="conv_ctx_tip_html">
                 ميزة الويندوز: اضغط <strong>كليك يمين</strong> على أي ملف في الكمبيوتر → <strong>تحويل الصيغة بـ RustDrop</strong> لتظهر لك هذه الدائرة مباشرة عند المؤشر!
               </p>
             </div>
@@ -399,23 +404,23 @@
           <div class="settings-card glass-panel" id="batch-convert-card">
             <div class="setting-row">
               <div>
-                <h2 style="margin:0 0 3px;">تحويل وضغط دفعة ملفات (Batch)</h2>
-                <p class="card-desc">اختر عدة صور أو صوتيات أو فيديوهات لتحويلها أو ضغطها كلها دفعة واحدة في مكانها.</p>
+                <h2 style="margin:0 0 3px;" data-i18n="batch_title">تحويل وضغط دفعة ملفات (Batch)</h2>
+                <p class="card-desc" data-i18n="batch_desc">اختر عدة صور أو صوتيات أو فيديوهات لتحويلها أو ضغطها كلها دفعة واحدة في مكانها.</p>
               </div>
               <div class="btn-row" style="gap:8px;align-items:center;">
                 <select id="batch-target-select" class="neu-select compact" dir="ltr" aria-label="الصيغة المستهدفة للدفعة">
-                  <option value="compress:whatsapp">ضغط واتساب (1080px)</option>
-                  <option value="compress:compact">ضغط مضغوط (1280px)</option>
-                  <option value="compress:balanced">ضغط متوازن (1920px)</option>
+                  <option value="compress:whatsapp" data-i18n="batch_whatsapp">ضغط واتساب (1080px)</option>
+                  <option value="compress:compact" data-i18n="batch_compact">ضغط مضغوط (1280px)</option>
+                  <option value="compress:balanced" data-i18n="batch_balanced">ضغط متوازن (1920px)</option>
                   <option value="jpg">JPG</option>
                   <option value="png">PNG</option>
                   <option value="webp">WEBP</option>
                   <option value="pdf">PDF</option>
                   <option value="mp3">MP3 (320kbps)</option>
                   <option value="wav">WAV</option>
-                  <option value="compress">ضغط فيديو (FFmpeg)</option>
+                  <option value="compress" data-i18n="batch_video">ضغط فيديو (FFmpeg)</option>
                 </select>
-                <button type="button" class="btn-primary-sm" id="btn-batch-pick">اختيار عدة ملفات</button>
+                <button type="button" class="btn-primary-sm" id="btn-batch-pick" data-i18n="batch_pick_btn">اختيار عدة ملفات</button>
               </div>
             </div>
             <div class="wheel-result-bar neu-well" id="batch-result-bar" hidden>
@@ -424,225 +429,292 @@
           </div>
         </section>
 
-        <!-- SETTINGS VIEW -->
+        <!-- SETTINGS VIEW (Apple System Settings-style Organized Tabs) -->
         <section class="view" id="view-settings" aria-labelledby="settings-heading" hidden>
           <div class="view-header">
             <div>
-              <h1 id="settings-heading" class="page-title">الإعدادات</h1>
-              <p class="page-subtitle">تحكم بالمظهر، مجلد الحفظ، سرعة المحرّك، ونظام التحديث السحابي للعملاء.</p>
+              <h1 id="settings-heading" class="page-title" data-i18n="settings_title">الإعدادات</h1>
+              <p class="page-subtitle" data-i18n="settings_subtitle">تخصيص المظهر، اللغة، التحميلات، التورنت، وتكامل النظام.</p>
             </div>
           </div>
 
-          <div class="settings-grid">
-            <!-- Appearance -->
-            <div class="settings-card glass-panel">
-              <h2>المظهر (Liquid Glass)</h2>
-              <p class="card-desc">يتبع النظام افتراضياً أو يمكنك تثبيت الوضع الداكن أو الفاتح.</p>
-              <div class="segmented neu-well" role="radiogroup" aria-label="اختيار المظهر" id="theme-selector">
-                <button type="button" class="seg-btn" data-theme="system" aria-checked="true" role="radio" id="theme-system-btn">النظام</button>
-                <button type="button" class="seg-btn" data-theme="dark" aria-checked="false" role="radio">داكن</button>
-                <button type="button" class="seg-btn" data-theme="light" aria-checked="false" role="radio">فاتح</button>
-              </div>
-            </div>
+          <!-- Liquid Glass Category Tabs -->
+          <div class="settings-tabs neu-well" role="tablist" aria-label="أقسام الإعدادات" id="settings-tabs">
+            <button type="button" role="tab" class="stab-btn active" data-stab="general" aria-selected="true">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span data-i18n="stab_general">عام</span>
+            </button>
+            <button type="button" role="tab" class="stab-btn" data-stab="torrent" aria-selected="false">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M18 17a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M12 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/><path d="M10.8 6.4 7.2 13.4"/><path d="m13.2 6.4 3.6 7"/><path d="M8 15h8"/></svg>
+              <span data-i18n="stab_torrent">التورنت</span>
+            </button>
+            <button type="button" role="tab" class="stab-btn" data-stab="system" aria-selected="false">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+              <span data-i18n="stab_system">النظام والمحوّل</span>
+            </button>
+            <button type="button" role="tab" class="stab-btn" data-stab="advanced" aria-selected="false">
+              <svg class="ui-ico" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>
+              <span data-i18n="stab_advanced">متقدم</span>
+            </button>
+          </div>
 
-            <!-- Download Folder -->
-            <div class="settings-card glass-panel">
-              <h2>مجلد حفظ الملفات</h2>
-              <p class="card-desc">المسار الذي يتم فيه حفظ الفيديوهات والصوتيات والأغلفة والترجمات.</p>
-              <div class="path-box neu-well">
-                <span id="setting-dir-display" dir="ltr">Downloads/RustDrop</span>
-              </div>
-              <div class="btn-row">
-                <button type="button" class="btn-primary-sm" id="btn-pick-dir">تغيير المجلد</button>
-                <button type="button" class="glass-chip action-chip" id="btn-open-dir-settings">فتح المجلد</button>
-              </div>
-            </div>
-
-            <!-- Performance & Audio -->
-            <div class="settings-card glass-panel">
-              <h2>الأداء والصوت</h2>
-              <div class="setting-row">
-                <div>
-                  <label for="setting-concurrency">عدد الاتصالات المتوازية</label>
-                  <span class="hint">لزيادة سرعة تحميل YouTube (يُفضّل 4 إلى 6)</span>
+          <div class="settings-panels">
+            <!-- PANEL 1: GENERAL -->
+            <div class="settings-pane active" data-spane="general">
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_appearance">المظهر واللغة</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <strong data-i18n="set_theme_label">المظهر (Liquid Glass)</strong>
+                      <span class="hint" data-i18n="set_theme_desc">يتبع النظام افتراضياً أو يمكنك تثبيت الوضع الداكن أو الفاتح.</span>
+                    </div>
+                    <div class="segmented neu-well compact-seg" role="radiogroup" aria-label="اختيار المظهر" id="theme-selector">
+                      <button type="button" class="seg-btn" data-theme="system" aria-checked="true" role="radio" id="theme-system-btn" data-i18n="theme_system">النظام</button>
+                      <button type="button" class="seg-btn" data-theme="dark" aria-checked="false" role="radio" data-i18n="theme_dark">داكن</button>
+                      <button type="button" class="seg-btn" data-theme="light" aria-checked="false" role="radio" data-i18n="theme_light">فاتح</button>
+                    </div>
+                  </div>
+                  <div class="row-divider"></div>
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <strong data-i18n="set_lang_label">اللغة والاتجاه</strong>
+                      <span class="hint" data-i18n="set_lang_desc">يُبدّل الواجهة فوراً بين العربية (RTL) والإنجليزية (LTR).</span>
+                    </div>
+                    <div class="segmented neu-well compact-seg" role="radiogroup" aria-label="Language" id="lang-selector">
+                      <button type="button" class="seg-btn active" data-lang-btn="ar" aria-checked="true" role="radio">العربية</button>
+                      <button type="button" class="seg-btn" data-lang-btn="en" aria-checked="false" role="radio">English</button>
+                    </div>
+                  </div>
                 </div>
-                <span class="value-badge" id="concurrency-badge">4</span>
-              </div>
-              <input type="range" id="setting-concurrency" min="1" max="8" step="1" value="4" class="glass-range" />
-
-              <div class="setting-row toggle-row">
-                <div>
-                  <label for="setting-autopaste">رصد الحافظة تلقائياً</label>
-                  <span class="hint">عرض شريط ذكي عند نسخ رابط فيديو جديد</span>
-                </div>
-                <input type="checkbox" id="setting-autopaste" class="apple-switch" checked />
               </div>
 
-              <div class="setting-row toggle-row">
-                <div>
-                  <label for="setting-coverart">دمج الغلاف ووسوم ID3 العربية</label>
-                  <span class="hint">يُضاف تلقائياً عند التحويل إلى MP3</span>
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_storage">التخزين</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <strong data-i18n="set_dir_label">مجلد حفظ الملفات</strong>
+                      <span class="hint" data-i18n="set_dir_desc">المسار الافتراضي لحفظ الفيديوهات والصوتيات والأغلفة والترجمات.</span>
+                    </div>
+                    <div class="btn-row" style="gap:8px;flex-shrink:0;">
+                      <button type="button" class="glass-chip action-chip" id="btn-open-dir-settings" data-i18n="btn_open_dir">فتح المجلد</button>
+                      <button type="button" class="btn-primary-sm" id="btn-pick-dir" data-i18n="btn_change_dir">تغيير المجلد</button>
+                    </div>
+                  </div>
+                  <div class="path-box neu-well" style="margin-top:4px;">
+                    <span id="setting-dir-display" dir="ltr">Downloads/RustDrop</span>
+                  </div>
                 </div>
-                <input type="checkbox" id="setting-coverart" class="apple-switch" checked />
               </div>
-            </div>
 
-            <!-- Remote Config & FFmpeg -->
-            <div class="settings-card glass-panel">
-              <h2>المحرّك والتحديث السحابي</h2>
-              <div class="status-list">
-                <div class="status-item neu-well">
-                  <span>إصدار المحرّك</span>
-                  <strong id="setting-engine-ver">Rust Core • v1.5.0</strong>
-                </div>
-                <div class="status-item neu-well">
-                  <span>قاعدة العملاء السحابية</span>
-                  <strong id="setting-config-label">built-in</strong>
-                </div>
-                <div class="status-item neu-well">
-                  <span>FFmpeg (لدمج 4K/1080p والقص)</span>
-                  <strong id="setting-ffmpeg-status">جاري الفحص...</strong>
-                </div>
-              </div>
-              <div class="btn-row">
-                <button type="button" class="btn-primary-sm" id="btn-install-ffmpeg">تثبيت FFmpeg</button>
-                <button type="button" class="glass-chip action-chip" id="btn-remove-ffmpeg" hidden>إزالة FFmpeg</button>
-                <button type="button" class="glass-chip action-chip" id="btn-refresh-config">تحديث العملاء</button>
-                <button type="button" class="glass-chip action-chip" id="btn-recheck-ffmpeg">فحص</button>
-              </div>
-              <p class="card-desc small" id="ffmpeg-hint" hidden>
-                اختياري: يتيح لك زر «تثبيت FFmpeg» اختيار النسخة الخفيفة (~114 MB) أو الكاملة (~198 MB) أو التثبيت عبر Windows.
-              </p>
-            </div>
-
-            <!-- Torrent Smart Low-Upload Settings -->
-            <div class="settings-card glass-panel full-span" id="torrent-settings-card">
-              <div class="setting-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">إعدادات التورنت (الرفع الذكي الخفيف)</h2>
-                  <p class="card-desc">تحكّم كامل بسرعة الرفع والتنزيل وعدد المهام المتزامنة لتوفير باقة الإنترنت والبطارية.</p>
-                </div>
-                <button type="button" class="btn-primary-sm" id="btn-save-torrent-settings">حفظ إعدادات التورنت</button>
-              </div>
-              <div class="torrent-settings-grid">
-                <div class="field-group">
-                  <label for="tr-upload-limit">حد سرعة الرفع (KB/s) — 0 غير محدود</label>
-                  <input type="number" id="tr-upload-limit" min="0" max="100000" step="5" value="20" class="neu-input-sm wide" dir="ltr" />
-                </div>
-                <div class="field-group">
-                  <label for="tr-download-limit">حد سرعة التنزيل (KB/s) — 0 غير محدود</label>
-                  <input type="number" id="tr-download-limit" min="0" max="500000" step="50" value="0" class="neu-input-sm wide" dir="ltr" />
-                </div>
-                <div class="field-group">
-                  <label for="tr-max-active">أقصى عدد تورنت نشط (بدون Force Start)</label>
-                  <input type="number" id="tr-max-active" min="1" max="10" step="1" value="2" class="neu-input-sm wide" dir="ltr" />
-                </div>
-              </div>
-              <div class="setting-row toggle-row">
-                <div>
-                  <label for="tr-stop-seeding">إيقاف الرفع تلقائياً عند 100%</label>
-                  <span class="hint">يُوقف مشاركة الملف تلقائياً (0 KB/s رفع) بمجرد اكتمال التنزيل، إلا إذا ضغطت «بدء إجباري».</span>
-                </div>
-                <input type="checkbox" id="tr-stop-seeding" class="apple-switch" checked />
-              </div>
-              <div class="setting-row toggle-row">
-                <div>
-                  <label for="tr-boost-trackers">تسريع روابط Magnet بالـ Trackers الذكية</label>
-                  <span class="hint">يُضيف Trackers عامة موثوقة تلقائياً لتسريع إيجاد الـ Peers وقراءة الملفات. حدود السرعة تُطبَّق فوراً!</span>
-                </div>
-                <input type="checkbox" id="tr-boost-trackers" class="apple-switch" checked />
-              </div>
-            </div>
-
-            <!-- Windows Explorer Context Menu -->
-            <div class="settings-card glass-panel full-span">
-              <div class="setting-row toggle-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">قائمة كليك يمين في Windows (دائرة التحويل الذكية)</h2>
-                  <span class="hint">عند الضغط بزر الفأرة الأيمن على أي ملف في الكمبيوتر، تظهر «تحويل الصيغة بـ RustDrop» لفتح الدائرة الزجاجية فوراً وتحويل الملف في مكانه (لا يتطلب صلاحيات مسؤول).</span>
-                </div>
-                <input type="checkbox" id="setting-context-menu" class="apple-switch" checked />
-              </div>
-            </div>
-
-            <!-- Magnet & .torrent Default Handler -->
-            <div class="settings-card glass-panel full-span">
-              <div class="setting-row toggle-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">التطبيق الافتراضي لروابط Magnet وملفات <span dir="ltr">.torrent</span></h2>
-                  <span class="hint">يُتيح فتح روابط <span dir="ltr">magnet:</span> من المتصفح مباشرةً داخل تبويب التورنت في RustDrop (بدون فتح نسخة ثانية، ولا يتطلب صلاحيات مسؤول). إذا استمر ظهور تطبيق آخر مثل qBittorrent فاضغط الزر لاختيار RustDrop في إعدادات Windows.</span>
-                </div>
-                <div class="btn-row" style="gap:10px;align-items:center;flex-shrink:0;">
-                  <button type="button" class="glass-chip action-chip" id="btn-open-default-apps">إعدادات Windows</button>
-                  <input type="checkbox" id="setting-magnet-handler" class="apple-switch" />
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_performance">الأداء والصوت</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <label for="setting-concurrency" data-i18n="set_conc_label">عدد الاتصالات المتوازية</label>
+                      <span class="hint" data-i18n="set_conc_desc">لزيادة سرعة تحميل YouTube (يُفضّل 4 إلى 6).</span>
+                    </div>
+                    <span class="value-badge" id="concurrency-badge">4</span>
+                  </div>
+                  <input type="range" id="setting-concurrency" min="1" max="8" step="1" value="4" class="glass-range" />
+                  <div class="row-divider"></div>
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="setting-autopaste" data-i18n="set_autopaste_label">رصد الحافظة تلقائياً</label>
+                      <span class="hint" data-i18n="set_autopaste_desc">عرض شريط ذكي عند نسخ رابط فيديو جديد.</span>
+                    </div>
+                    <input type="checkbox" id="setting-autopaste" class="apple-switch" checked />
+                  </div>
+                  <div class="row-divider"></div>
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="setting-coverart" data-i18n="set_coverart_label">دمج الغلاف ووسوم ID3 العربية</label>
+                      <span class="hint" data-i18n="set_coverart_desc">يُضاف تلقائياً عند التحويل إلى MP3.</span>
+                    </div>
+                    <input type="checkbox" id="setting-coverart" class="apple-switch" checked />
+                  </div>
                 </div>
               </div>
             </div>
 
-            <!-- Floating Drop Bubble -->
-            <div class="settings-card glass-panel">
-              <div class="setting-row toggle-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">كرة السحب العائمة (Drop Bubble)</h2>
-                  <span class="hint">أيقونة زجاجية صغيرة على سطح المكتب؛ اسحب عليها أي رابط أو magnet أو صورة أو ملف للعمل فوراً.</span>
+            <!-- PANEL 2: TORRENT -->
+            <div class="settings-pane" data-spane="torrent" hidden>
+              <div class="settings-group" id="torrent-settings-card">
+                <div class="settings-sec-head">
+                  <h2 class="settings-sec-label" data-i18n="sec_tr_limits">حدود السرعة والمهام</h2>
+                  <button type="button" class="btn-primary-sm" id="btn-save-torrent-settings" data-i18n="set_tr_save">حفظ الإعدادات</button>
                 </div>
-                <input type="checkbox" id="setting-drop-bubble" class="apple-switch" />
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="torrent-settings-grid">
+                    <div class="field-group">
+                      <label for="tr-upload-limit" data-i18n="set_tr_up">حد سرعة الرفع (KB/s) — 0 غير محدود</label>
+                      <input type="number" id="tr-upload-limit" min="0" max="100000" step="5" value="20" class="neu-input-sm wide" dir="ltr" />
+                    </div>
+                    <div class="field-group">
+                      <label for="tr-download-limit" data-i18n="set_tr_down">حد سرعة التنزيل (KB/s) — 0 غير محدود</label>
+                      <input type="number" id="tr-download-limit" min="0" max="500000" step="50" value="0" class="neu-input-sm wide" dir="ltr" />
+                    </div>
+                    <div class="field-group">
+                      <label for="tr-max-active" data-i18n="set_tr_max">أقصى عدد تورنت نشط (بدون Force Start)</label>
+                      <input type="number" id="tr-max-active" min="1" max="10" step="1" value="2" class="neu-input-sm wide" dir="ltr" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_tr_behavior">سلوك التحميل الذكي</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="tr-stop-seeding" data-i18n="set_tr_stop_label">إيقاف الرفع تلقائياً عند 100%</label>
+                      <span class="hint" data-i18n="set_tr_stop_desc">يُوقف مشاركة الملف تلقائياً (0 KB/s رفع) بمجرد اكتمال التنزيل، إلا إذا ضغطت «بدء إجباري».</span>
+                    </div>
+                    <input type="checkbox" id="tr-stop-seeding" class="apple-switch" checked />
+                  </div>
+                  <div class="row-divider"></div>
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="tr-boost-trackers" data-i18n="set_tr_boost_label">تسريع روابط Magnet بالـ Trackers الذكية</label>
+                      <span class="hint" data-i18n="set_tr_boost_desc">يُضيف Trackers عامة موثوقة تلقائياً لتسريع إيجاد الـ Peers. حدود السرعة تُطبَّق فوراً.</span>
+                    </div>
+                    <input type="checkbox" id="tr-boost-trackers" class="apple-switch" checked />
+                  </div>
+                </div>
+              </div>
+
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_tr_assoc">ربط الروابط بالمتصفح</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="setting-magnet-handler" data-i18n="set_magnet_label">التطبيق الافتراضي لروابط Magnet و .torrent</label>
+                      <span class="hint" data-i18n="set_magnet_desc">يفتح روابط magnet: من المتصفح مباشرةً داخل RustDrop بدون فتح نسخة ثانية (بدون صلاحيات مسؤول).</span>
+                    </div>
+                    <div class="btn-row" style="gap:10px;align-items:center;flex-shrink:0;">
+                      <button type="button" class="glass-chip action-chip" id="btn-open-default-apps" data-i18n="btn_win_defaults">إعدادات Windows</button>
+                      <input type="checkbox" id="setting-magnet-handler" class="apple-switch" />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <!-- Auto-Update Check -->
-            <div class="settings-card glass-panel">
-              <div class="setting-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">تحديثات RustDrop</h2>
-                  <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.2</span>
+            <!-- PANEL 3: SYSTEM & CONVERTER -->
+            <div class="settings-pane" data-spane="system" hidden>
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_win_integration">تكامل Windows</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="setting-context-menu" data-i18n="set_ctx_label">قائمة كليك يمين (دائرة التحويل الذكية)</label>
+                      <span class="hint" data-i18n="set_ctx_desc">تظهر «تحويل الصيغة بـ RustDrop» عند الضغط بزر الفأرة الأيمن على أي ملف في الكمبيوتر.</span>
+                    </div>
+                    <input type="checkbox" id="setting-context-menu" class="apple-switch" checked />
+                  </div>
+                  <div class="row-divider"></div>
+                  <div class="group-row toggle-row">
+                    <div class="group-row-meta">
+                      <label for="setting-drop-bubble" data-i18n="set_bubble_label">كرة السحب العائمة (Drop Bubble)</label>
+                      <span class="hint" data-i18n="set_bubble_desc">أيقونة زجاجية صغيرة فوق النوافذ؛ اسحب عليها أي رابط أو magnet أو ملف للعمل فوراً.</span>
+                    </div>
+                    <input type="checkbox" id="setting-drop-bubble" class="apple-switch" />
+                  </div>
                 </div>
-                <div class="btn-row" style="gap:8px;">
-                  <button type="button" class="btn-primary-sm" id="btn-check-update">فحص التحديثات</button>
-                  <button type="button" class="glass-chip action-chip" id="btn-open-update" hidden>تحميل التحديث</button>
+              </div>
+
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_engine">المحرّك و FFmpeg</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="status-list">
+                    <div class="status-item neu-well">
+                      <span data-i18n="set_engine_ver">إصدار المحرّك</span>
+                      <strong id="setting-engine-ver">Rust Core • v1.5.0</strong>
+                    </div>
+                    <div class="status-item neu-well">
+                      <span data-i18n="set_config_lbl">قاعدة العملاء السحابية</span>
+                      <strong id="setting-config-label">built-in</strong>
+                    </div>
+                    <div class="status-item neu-well">
+                      <span data-i18n="set_ff_lbl">FFmpeg (لدمج 4K/1080p والقص)</span>
+                      <strong id="setting-ffmpeg-status">جاري الفحص...</strong>
+                    </div>
+                  </div>
+                  <div class="btn-row" style="margin-top:6px;">
+                    <button type="button" class="btn-primary-sm" id="btn-install-ffmpeg" data-i18n="btn_install_ff">تثبيت FFmpeg</button>
+                    <button type="button" class="glass-chip action-chip" id="btn-remove-ffmpeg" data-i18n="btn_remove_ff" hidden>إزالة FFmpeg</button>
+                    <button type="button" class="glass-chip action-chip" id="btn-refresh-config" data-i18n="btn_refresh_cfg">تحديث العملاء</button>
+                    <button type="button" class="glass-chip action-chip" id="btn-recheck-ffmpeg" data-i18n="btn_recheck_ff">فحص</button>
+                  </div>
+                  <p class="card-desc small" id="ffmpeg-hint" data-i18n="ff_hint_text" hidden>
+                    اختياري: يتيح لك زر «تثبيت FFmpeg» اختيار النسخة الخفيفة (~114 MB) أو الكاملة (~198 MB) أو التثبيت عبر Windows.
+                  </p>
                 </div>
               </div>
             </div>
 
-            <!-- Diagnostic Error Log -->
-            <div class="settings-card glass-panel full-span" id="diag-card">
-              <div class="setting-row">
-                <div>
-                  <h2 style="margin:0 0 3px;">سجل الأخطاء التشخيصي الآمن</h2>
-                  <span class="hint">يُخفي الكوكيز ورموز الجلسة تلقائياً — يفيد في تشخيص أي خطأ عند تغيّر منصة مثل YouTube أو Instagram.</span>
-                </div>
-                <div class="btn-row" style="gap:8px;">
-                  <button type="button" class="glass-chip action-chip" id="btn-diag-refresh">تحديث</button>
-                  <button type="button" class="btn-primary-sm" id="btn-diag-copy-last">نسخ آخر خطأ</button>
-                  <button type="button" class="glass-chip action-chip" id="btn-diag-clear">مسح</button>
+            <!-- PANEL 4: ADVANCED -->
+            <div class="settings-pane" data-spane="advanced" hidden>
+              <div class="settings-group">
+                <h2 class="settings-sec-label" data-i18n="sec_updates">التحديثات</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <strong data-i18n="set_upd_label">تحديثات RustDrop</strong>
+                      <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.3</span>
+                    </div>
+                    <div class="btn-row" style="gap:8px;flex-shrink:0;">
+                      <button type="button" class="btn-primary-sm" id="btn-check-update" data-i18n="btn_check_upd">فحص التحديثات</button>
+                      <button type="button" class="glass-chip action-chip" id="btn-open-update" data-i18n="btn_dl_upd" hidden>تحميل التحديث</button>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <pre class="diag-log-box neu-well" id="diag-log-box" dir="rtl">لا توجد أخطاء مسجّلة.</pre>
-            </div>
 
-            <!-- Advanced Settings -->
-            <details class="settings-card glass-panel full-span" id="advanced-details">
-              <summary class="adv-summary">إعدادات متقدمة (العميل المفضّل و Cookies)</summary>
-              <div class="adv-body">
-                <div class="field-group">
-                  <label for="setting-client">عميل YouTube المفضّل</label>
-                  <select id="setting-client" class="neu-select" dir="ltr">
-                    <option value="auto">Auto (VISIONOS → IOS → ANDROID → VR)</option>
-                    <option value="VISIONOS">VISIONOS</option>
-                    <option value="IOS_PRODUCER">IOS_PRODUCER</option>
-                    <option value="IOS">IOS</option>
-                    <option value="ANDROID">ANDROID</option>
-                    <option value="WEB_EMBEDDED_PLAYER">WEB_EMBEDDED_PLAYER</option>
-                    <option value="ANDROID_VR">ANDROID_VR</option>
-                  </select>
+              <div class="settings-group" id="diag-card">
+                <h2 class="settings-sec-label" data-i18n="sec_diag">سجل الأخطاء التشخيصي الآمن</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="group-row">
+                    <div class="group-row-meta">
+                      <span class="hint" data-i18n="set_diag_desc">يُخفي الكوكيز ورموز الجلسة تلقائياً — يفيد في تشخيص أي خطأ عند تغيّر منصة مثل YouTube أو Instagram.</span>
+                    </div>
+                    <div class="btn-row" style="gap:8px;flex-shrink:0;">
+                      <button type="button" class="glass-chip action-chip" id="btn-diag-refresh" data-i18n="btn_diag_refresh">تحديث</button>
+                      <button type="button" class="btn-primary-sm" id="btn-diag-copy-last" data-i18n="btn_diag_copy">نسخ آخر خطأ</button>
+                      <button type="button" class="glass-chip action-chip" id="btn-diag-clear" data-i18n="btn_diag_clear">مسح</button>
+                    </div>
+                  </div>
+                  <pre class="diag-log-box neu-well" id="diag-log-box" dir="rtl" data-i18n="diag_empty">لا توجد أخطاء مسجّلة.</pre>
                 </div>
-                <div class="field-group">
-                  <label for="setting-cookies">ملفات تعريف الارتباط Cookies (اختياري للمقاطع الخاصة أو المقيّدة)</label>
-                  <textarea id="setting-cookies" class="neu-textarea" rows="3" dir="ltr" placeholder="SAPISID=...; __Secure-3PAPISID=..."></textarea>
-                </div>
-                <button type="button" class="btn-primary-sm" id="btn-save-advanced">حفظ الإعدادات المتقدمة</button>
               </div>
-            </details>
+
+              <div class="settings-group" id="advanced-details">
+                <h2 class="settings-sec-label" data-i18n="sec_network">عميل YouTube و Cookies</h2>
+                <div class="settings-card glass-panel grouped-card">
+                  <div class="field-group">
+                    <label for="setting-client" data-i18n="set_client_label">عميل YouTube المفضّل</label>
+                    <select id="setting-client" class="neu-select" dir="ltr">
+                      <option value="auto">Auto (VISIONOS → IOS → ANDROID → VR)</option>
+                      <option value="VISIONOS">VISIONOS</option>
+                      <option value="IOS_PRODUCER">IOS_PRODUCER</option>
+                      <option value="IOS">IOS</option>
+                      <option value="ANDROID">ANDROID</option>
+                      <option value="WEB_EMBEDDED_PLAYER">WEB_EMBEDDED_PLAYER</option>
+                      <option value="ANDROID_VR">ANDROID_VR</option>
+                    </select>
+                  </div>
+                  <div class="field-group">
+                    <label for="setting-cookies" data-i18n="set_cookies_label">ملفات تعريف الارتباط Cookies (اختياري للمقاطع الخاصة أو المقيّدة)</label>
+                    <textarea id="setting-cookies" class="neu-textarea" rows="3" dir="ltr" placeholder="SAPISID=...; __Secure-3PAPISID=..."></textarea>
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <button type="button" class="btn-primary-sm" id="btn-save-advanced" data-i18n="btn_save_adv">حفظ الإعدادات المتقدمة</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </main>
@@ -675,7 +747,7 @@
   <dialog id="quality-dialog" class="glass-dialog" closedby="any" aria-labelledby="qd-title">
     <div class="dialog-shell">
       <div class="dialog-top">
-        <h1 id="qd-title" class="dialog-heading">اختيار الجودة والأدوات</h1>
+        <h1 id="qd-title" class="dialog-heading" data-i18n="qd_title">اختيار الجودة والأدوات</h1>
         <button type="button" class="icon-btn-sm close-x" id="qd-close" aria-label="إغلاق"><svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
 
@@ -695,15 +767,15 @@
           <div class="qd-tools">
             <button type="button" class="glass-chip tool-chip" id="btn-tool-thumb">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>
-              <span>حفظ الغلاف HD</span>
+              <span data-i18n="qd_thumb">حفظ الغلاف HD</span>
             </button>
             <button type="button" class="glass-chip tool-chip" id="btn-tool-captions">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 12h4M14 12h4M6 15h8"/></svg>
-              <span>الترجمة</span>
+              <span data-i18n="qd_subs">الترجمة</span>
             </button>
             <button type="button" class="glass-chip tool-chip" id="btn-tool-trim">
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12"/></svg>
-              <span>قص مقطع</span>
+              <span data-i18n="qd_trim">قص مقطع</span>
             </button>
           </div>
         </div>
@@ -720,7 +792,7 @@
               <option value="vtt">VTT</option>
               <option value="txt">TXT</option>
             </select>
-            <button type="button" class="btn-primary-sm" id="btn-save-caption">حفظ</button>
+            <button type="button" class="btn-primary-sm" id="btn-save-caption" data-i18n="save">حفظ</button>
           </div>
         </div>
       </div>
@@ -739,8 +811,8 @@
 
       <!-- Video / Audio Mode Segmented Switch -->
       <div class="segmented neu-well qd-mode-switch" role="tablist" aria-label="نوع الملف">
-        <button type="button" role="tab" class="seg-btn" id="mode-video" aria-selected="true">فيديو (MP4)</button>
-        <button type="button" role="tab" class="seg-btn" id="mode-audio" aria-selected="false">صوت (MP3 / OGG / WAV)</button>
+        <button type="button" role="tab" class="seg-btn" id="mode-video" aria-selected="true" data-i18n="qd_video_mode">فيديو (MP4)</button>
+        <button type="button" role="tab" class="seg-btn" id="mode-audio" aria-selected="false" data-i18n="qd_audio_mode">صوت (MP3 / OGG / WAV)</button>
       </div>
 
       <div class="formats-grid scroller" id="formats-grid"></div>
@@ -749,7 +821,7 @@
         <span class="qd-note" id="qd-mux-note"></span>
         <button type="button" class="btn-glow" id="btn-confirm-download" autofocus>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
-          <span>تحميل الآن</span>
+          <span data-i18n="qd_download">تحميل الآن</span>
         </button>
       </div>
     </div>
@@ -760,7 +832,7 @@
     <div class="dialog-shell">
       <div class="dialog-top">
         <div>
-          <h1 id="pl-title" class="dialog-heading">قائمة التشغيل</h1>
+          <h1 id="pl-title" class="dialog-heading" data-i18n="pl_title">قائمة التشغيل</h1>
           <p id="pl-subtitle" class="dialog-sub">—</p>
         </div>
         <button type="button" class="icon-btn-sm close-x" id="pl-close" aria-label="إغلاق"><svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
@@ -768,10 +840,10 @@
 
       <div class="pl-toolbar">
         <div class="segmented neu-well compact">
-          <button type="button" class="seg-btn active" id="pl-mode-video">فيديو</button>
-          <button type="button" class="seg-btn" id="pl-mode-audio">صوت MP3</button>
+          <button type="button" class="seg-btn active" id="pl-mode-video" data-i18n="pl_video">فيديو</button>
+          <button type="button" class="seg-btn" id="pl-mode-audio" data-i18n="pl_audio">صوت MP3</button>
         </div>
-        <button type="button" class="link-btn" id="btn-pl-toggle-all">تحديد الكل</button>
+        <button type="button" class="link-btn" id="btn-pl-toggle-all" data-i18n="select_all">تحديد الكل</button>
       </div>
 
       <div class="pl-items scroller" id="pl-items"></div>
@@ -779,7 +851,7 @@
       <div class="dialog-footer">
         <span class="qd-note" id="pl-count-note">تم تحديد 0 عناصر</span>
         <button type="button" class="btn-glow" id="btn-pl-download">
-          <span>تحميل المحدد</span>
+          <span data-i18n="pl_download">تحميل المحدد</span>
         </button>
       </div>
     </div>
@@ -797,7 +869,7 @@
         </svg>
         <div class="rd-wheel-center" id="modal-wheel-center">
           <strong id="modal-center-badge"><svg class="ui-ico" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg></strong>
-          <span id="modal-center-sub">اختر صيغة</span>
+          <span id="modal-center-sub" data-i18n="conv_choose_file">اختر ملفاً</span>
         </div>
       </div>
       <div class="wheel-modal-file neu-well" id="modal-wheel-file" dir="ltr">—</div>
@@ -809,8 +881,8 @@
     <div class="dialog-shell ff-shell">
       <div class="dialog-top">
         <div>
-          <h1 id="ff-title" class="dialog-heading">تثبيت FFmpeg</h1>
-          <p class="dialog-sub">يُنزَّل لمرة واحدة لتمكين دمج 1080p/4K، قص المقاطع، وتحويل جميع صيغ الفيديو والصوت.</p>
+          <h1 id="ff-title" class="dialog-heading" data-i18n="ff_title">تثبيت FFmpeg</h1>
+          <p class="dialog-sub" data-i18n="ff_sub">يُنزَّل لمرة واحدة لتمكين دمج 1080p/4K، قص المقاطع، وتحويل جميع صيغ الفيديو والصوت.</p>
         </div>
         <button type="button" class="icon-btn-sm close-x" id="ff-close" aria-label="إغلاق"><svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
@@ -825,14 +897,14 @@
         <progress class="dl-progress" id="ff-progress-bar" max="100" value="0" aria-label="تقدم تثبيت FFmpeg"></progress>
         <div class="ff-prog-bottom">
           <span id="ff-prog-speed" dir="ltr"></span>
-          <button type="button" class="glass-chip action-chip" id="btn-ff-cancel">إلغاء</button>
+          <button type="button" class="glass-chip action-chip" id="btn-ff-cancel" data-i18n="cancel">إلغاء</button>
         </div>
       </div>
 
       <div class="dialog-footer">
-        <span class="qd-note" id="ff-footer-note">يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.</span>
+        <span class="qd-note" id="ff-footer-note" data-i18n="ff_footer">يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.</span>
         <button type="button" class="btn-glow" id="btn-ff-start">
-          <span>تثبيت النسخة المحددة</span>
+          <span data-i18n="ff_start">تثبيت النسخة المحددة</span>
         </button>
       </div>
     </div>
@@ -852,13 +924,13 @@
       <div class="pl-toolbar">
         <span class="mini-pill" id="tp-hash-badge" dir="ltr">—</span>
         <div class="btn-row" style="gap:8px;">
-          <button type="button" class="link-btn" id="btn-tp-select-all">تحديد المطابق</button>
-          <button type="button" class="link-btn" id="btn-tp-deselect-all">إلغاء المطابق</button>
+          <button type="button" class="link-btn" id="btn-tp-select-all" data-i18n="select_matching">تحديد المطابق</button>
+          <button type="button" class="link-btn" id="btn-tp-deselect-all" data-i18n="deselect_matching">إلغاء المطابق</button>
         </div>
       </div>
 
       <div class="tp-filter-bar">
-        <input type="text" id="tp-search" class="neu-input-sm wide" placeholder="بحث داخل أسماء الملفات..." autocomplete="off" />
+        <input type="text" id="tp-search" class="neu-input-sm wide" placeholder="بحث داخل أسماء الملفات..." data-i18n-placeholder="search_files_ph" autocomplete="off" />
         <div class="tp-ext-chips" id="tp-ext-chips"></div>
       </div>
 
@@ -866,8 +938,8 @@
 
       <div class="setting-row toggle-row tp-force-row" id="tp-force-row">
         <div>
-          <label for="tp-force-start">بدء إجباري (Force Start)</label>
-          <span class="hint">تجاوز حد المهام المتزامنة وبدء التحميل فوراً.</span>
+          <label for="tp-force-start" data-i18n="force_start_label">بدء إجباري (Force Start)</label>
+          <span class="hint" data-i18n="force_start_desc">تجاوز حد المهام المتزامنة وبدء التحميل فوراً.</span>
         </div>
         <input type="checkbox" id="tp-force-start" class="apple-switch" />
       </div>
@@ -875,7 +947,7 @@
       <div class="dialog-footer">
         <span class="qd-note" id="tp-summary">تم تحديد 0 ملف</span>
         <button type="button" class="btn-glow" id="btn-tp-confirm">
-          <span id="btn-tp-confirm-label">بدء التحميل</span>
+          <span id="btn-tp-confirm-label" data-i18n="start_download">بدء التحميل</span>
         </button>
       </div>
     </div>
@@ -885,20 +957,20 @@
   <dialog id="torrent-delete-dialog" class="glass-dialog" closedby="any" aria-labelledby="td-title">
     <div class="dialog-shell" style="gap:14px;">
       <div class="dialog-top">
-        <h1 id="td-title" class="dialog-heading">حذف التورنت</h1>
+        <h1 id="td-title" class="dialog-heading" data-i18n="td_title">حذف التورنت</h1>
         <button type="button" class="icon-btn-sm close-x" id="td-close" aria-label="إغلاق"><svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <p class="card-desc" id="td-name">—</p>
       <label class="pl-row" style="cursor:pointer;">
         <input type="checkbox" id="td-delete-files" />
         <div class="pl-row-info">
-          <strong>حذف الملفات المحمّلة من القرص أيضاً</strong>
-          <span>إذا لم تحدد هذا الخيار سيتم حذف المهمة من القائمة فقط.</span>
+          <strong data-i18n="td_del_files">حذف الملفات المحمّلة من القرص أيضاً</strong>
+          <span data-i18n="td_del_files_desc">إذا لم تحدد هذا الخيار سيتم حذف المهمة من القائمة فقط.</span>
         </div>
       </label>
       <div class="dialog-footer">
-        <button type="button" class="glass-chip action-chip" id="btn-td-cancel">إلغاء</button>
-        <button type="button" class="btn-glow" id="btn-td-confirm">تأكيد الحذف</button>
+        <button type="button" class="glass-chip action-chip" id="btn-td-cancel" data-i18n="cancel">إلغاء</button>
+        <button type="button" class="btn-glow" id="btn-td-confirm" data-i18n="confirm_delete">تأكيد الحذف</button>
       </div>
     </div>
   </dialog>
@@ -906,6 +978,7 @@
   <!-- Toast Live Region -->
   <div class="toast-stack" id="toast-stack" role="status" aria-live="polite"></div>
 
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

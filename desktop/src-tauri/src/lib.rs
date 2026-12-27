@@ -24,6 +24,10 @@ use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
+fn default_language() -> String {
+    "ar".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopSettings {
     pub download_dir: String,
@@ -32,6 +36,8 @@ pub struct DesktopSettings {
     pub auto_paste: bool,
     pub embed_cover_art: bool,
     pub theme: String, // "system" | "dark" | "light"
+    #[serde(default = "default_language")]
+    pub language: String, // "ar" | "en"
     pub preferred_client: Option<String>,
     pub cookies: Option<String>,
 }
@@ -45,6 +51,7 @@ impl Default for DesktopSettings {
             auto_paste: true,
             embed_cover_art: true,
             theme: "system".to_string(),
+            language: default_language(),
             preferred_client: None,
             cookies: None,
         }
@@ -643,7 +650,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.2".to_string(),
+        app_version: "1.5.3".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -669,6 +676,11 @@ fn save_settings(settings: DesktopSettings) -> Result<DesktopSettings, String> {
     if clean.download_dir.trim().is_empty() {
         clean.download_dir = default_downloads_dir();
     }
+    clean.language = if clean.language.eq_ignore_ascii_case("en") {
+        "en".to_string()
+    } else {
+        "ar".to_string()
+    };
     clean.concurrency = clean.concurrency.clamp(1, 8);
     let _ = std::fs::create_dir_all(&clean.download_dir);
     save_settings_internal(&clean)?;
@@ -680,7 +692,7 @@ async fn resolve_url(url: String, preferred_client: Option<String>, cookies: Opt
     let settings = load_settings_internal();
     let opts = ResolveOptions {
         cookies: cookies.or(settings.cookies).filter(|s| !s.trim().is_empty()),
-        hl: "ar".to_string(),
+        hl: if settings.language == "en" { "en".to_string() } else { "ar".to_string() },
         gl: "DZ".to_string(),
         preferred_client: preferred_client
             .or(settings.preferred_client)
@@ -1751,7 +1763,7 @@ pub fn run() {
                         tauri::WebviewWindowBuilder::from_config(app.handle(), win_cfg)
                             .and_then(|b| b.build())
                     {
-                        let _ = main_win.maximize();
+                        let _ = main_win.center();
                         let _ = main_win.show();
                         let _ = main_win.set_focus();
                         let app_handle_close = app.handle().clone();
@@ -1893,7 +1905,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.2", "windows")
+        rustdrop_core::check_update_json("1.5.3", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;

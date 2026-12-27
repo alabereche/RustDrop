@@ -190,8 +190,11 @@
 
   function updateSystemThemeLabel() {
     const sysBtn = $("theme-system-btn");
+    const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
     if (sysBtn) {
-      sysBtn.textContent = sysDarkMq.matches ? "النظام (داكن)" : "النظام (فاتح)";
+      sysBtn.textContent = isEn
+        ? (sysDarkMq.matches ? "System (Dark)" : "System (Light)")
+        : (sysDarkMq.matches ? "النظام (داكن)" : "النظام (فاتح)");
     }
   }
 
@@ -224,6 +227,65 @@
     btn.addEventListener("click", () => applyTheme(btn.dataset.theme, true));
   });
 
+  // ===== Organized Settings Tabs =====
+  function switchSettingsTab(name) {
+    document.querySelectorAll("#settings-tabs .stab-btn").forEach((b) => {
+      const active = b.dataset.stab === name;
+      b.classList.toggle("active", active);
+      b.setAttribute("aria-selected", String(active));
+    });
+    document.querySelectorAll(".settings-pane").forEach((p) => {
+      const active = p.dataset.spane === name;
+      p.classList.toggle("active", active);
+      p.hidden = !active;
+    });
+  }
+
+  document.querySelectorAll("#settings-tabs .stab-btn").forEach((btn) => {
+    btn.addEventListener("click", () => switchSettingsTab(btn.dataset.stab));
+  });
+
+  // ===== Language Switcher (AR RTL / EN LTR) =====
+  function syncDynamicLocalizedText() {
+    const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+    updateSystemThemeLabel();
+    syncTorrentPolicyPill();
+    if ($("sidebar-config-label")) {
+      const cur = $("sidebar-config-label").textContent || "";
+      const valPart = cur.includes(":") ? cur.split(":").slice(1).join(":").trim() : "built-in";
+      $("sidebar-config-label").textContent = `${isEn ? "Clients" : "العملاء"}: ${valPart || "built-in"}`;
+    }
+    if ($("sidebar-ff-label") && /فحص|Checking/i.test($("sidebar-ff-label").textContent || "")) {
+      $("sidebar-ff-label").textContent = isEn ? "Checking FFmpeg..." : "جاري فحص FFmpeg...";
+    }
+    if ($("setting-ffmpeg-status") && /فحص|Checking/i.test($("setting-ffmpeg-status").textContent || "")) {
+      $("setting-ffmpeg-status").textContent = isEn ? "Checking..." : "جاري الفحص...";
+    }
+    if ($("update-status-text") && !pendingUpdateUrl) {
+      const pfx = window.RD_I18N ? window.RD_I18N.t("cur_version_prefix") : "الإصدار الحالي";
+      $("update-status-text").textContent = `${pfx}: v1.5.3`;
+    }
+    if ($("diag-log-box") && (!cachedDiagLogs || cachedDiagLogs.length === 0)) {
+      $("diag-log-box").dir = isEn ? "ltr" : "rtl";
+      $("diag-log-box").textContent = window.RD_I18N ? window.RD_I18N.t("diag_empty") : "لا توجد أخطاء مسجّلة.";
+    }
+    renderTorrents();
+  }
+
+  document.querySelectorAll("[data-lang-btn]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const next = btn.getAttribute("data-lang-btn") === "en" ? "en" : "ar";
+      settings.language = next;
+      if (window.RD_I18N) {
+        window.RD_I18N.setLang(next);
+        toast(window.RD_I18N.t("lang_switched_toast"), "ok");
+      }
+      saveSettingsQuiet();
+    });
+  });
+
+  window.addEventListener("rd-lang-changed", syncDynamicLocalizedText);
+
   // ===== Settings Persistence =====
   function syncSettingsUI() {
     $("setting-dir-display").textContent = settings.download_dir || "";
@@ -233,6 +295,11 @@
     $("setting-coverart").checked = Boolean(settings.embed_cover_art);
     $("setting-client").value = settings.preferred_client || "auto";
     $("setting-cookies").value = settings.cookies || "";
+    if (window.RD_I18N && (settings.language === "en" || settings.language === "ar")) {
+      window.RD_I18N.setLang(settings.language, false);
+    } else if (window.RD_I18N) {
+      window.RD_I18N.applyDom();
+    }
     applyTheme(settings.theme || "system", false);
   }
 
@@ -263,7 +330,7 @@
     settings.preferred_client = $("setting-client").value;
     settings.cookies = $("setting-cookies").value.trim();
     await saveSettingsQuiet();
-    toast("تم حفظ الإعدادات المتقدمة", "ok");
+    toast(window.RD_I18N && window.RD_I18N.getLang() === "en" ? "Advanced settings saved" : "تم حفظ الإعدادات المتقدمة", "ok");
   });
 
   $("btn-pick-dir").addEventListener("click", async () => {
@@ -1407,11 +1474,12 @@
   function syncTorrentPolicyPill() {
     const pill = $("torrent-policy-pill");
     if (!pill) return;
+    const tFn = window.RD_I18N ? window.RD_I18N.t : (k) => k;
     const upTxt = torrentSettings.upload_limit_kbps > 0
       ? `${torrentSettings.upload_limit_kbps} KB/s`
-      : "غير محدود";
-    const stopTxt = torrentSettings.stop_seeding_on_complete ? " • إيقاف عند 100%" : "";
-    pill.textContent = `الرفع الذكي: ${upTxt}${stopTxt}`;
+      : tFn("tr_unlimited");
+    const stopTxt = torrentSettings.stop_seeding_on_complete ? ` • ${tFn("tr_stop_100_badge")}` : "";
+    pill.textContent = `${tFn("tr_smart_upload")}: ${upTxt}${stopTxt}`;
   }
 
   function syncTorrentSettingsUI() {
@@ -1532,13 +1600,15 @@
         meta.push(`<span class="tr-speed-chip up" dir="ltr">${ICONS.arrowUp} ${escapeHtml(fmtSpeed(tr.up_speed_bps))}</span>`);
       }
       if (tr.uploaded_bytes > 0) {
-        meta.push(`<span>مرفوع <span dir="ltr">${escapeHtml(fmtBytes(tr.uploaded_bytes))}</span></span>`);
+        const upLbl = window.RD_I18N ? window.RD_I18N.t("tr_uploaded") : "مرفوع";
+        meta.push(`<span>${upLbl} <span dir="ltr">${escapeHtml(fmtBytes(tr.uploaded_bytes))}</span></span>`);
       }
       if (tr.peers_live > 0 || tr.peers_seen > 0) {
         meta.push(`<span dir="ltr">${tr.peers_live}/${tr.peers_seen} peers</span>`);
       }
       if (tr.state === "downloading" && tr.eta_seconds > 0) {
-        meta.push(`<span>متبقٍ ${escapeHtml(fmtEta(tr.eta_seconds))}</span>`);
+        const etaLbl = window.RD_I18N ? window.RD_I18N.t("tr_eta") : "متبقٍ";
+        meta.push(`<span>${etaLbl} ${escapeHtml(fmtEta(tr.eta_seconds))}</span>`);
       }
       meta.push(`<span class="tr-pct" dir="ltr">${pct}%</span>`);
 
@@ -1827,9 +1897,7 @@
     });
     $("btn-torrent-settings-jump").addEventListener("click", () => {
       switchView("settings");
-      setTimeout(() => {
-        $("torrent-settings-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 80);
+      switchSettingsTab("torrent");
     });
   }
 
@@ -2052,8 +2120,9 @@
       const logs = await invoke("get_diag_logs");
       cachedDiagLogs = Array.isArray(logs) ? logs : [];
       if (cachedDiagLogs.length === 0) {
-        $("diag-log-box").dir = "rtl";
-        $("diag-log-box").textContent = "لا توجد أخطاء مسجّلة.";
+        const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+        $("diag-log-box").dir = isEn ? "ltr" : "rtl";
+        $("diag-log-box").textContent = window.RD_I18N ? window.RD_I18N.t("diag_empty") : "لا توجد أخطاء مسجّلة.";
       } else {
         $("diag-log-box").dir = "ltr";
         $("diag-log-box").textContent = cachedDiagLogs
@@ -2067,14 +2136,14 @@
   if ($("btn-diag-copy-last")) {
     $("btn-diag-copy-last").addEventListener("click", async () => {
       await loadDiagLogs();
-      if (cachedDiagLogs.length === 0) return toast("لا توجد أخطاء للنسخ", "info");
+      if (cachedDiagLogs.length === 0) return toast(window.RD_I18N && window.RD_I18N.getLang() === "en" ? "No errors to copy" : "لا توجد أخطاء للنسخ", "info");
       const last = cachedDiagLogs[0];
       const txt = `[${last.module}] ${last.message}`;
       try {
         await navigator.clipboard.writeText(txt);
-        toast("تم نسخ آخر خطأ بأمان", "ok");
+        toast(window.RD_I18N && window.RD_I18N.getLang() === "en" ? "Last error copied safely" : "تم نسخ آخر خطأ بأمان", "ok");
       } catch (_) {
-        toast("تعذّر الوصول للحافظة", "err");
+        toast(window.RD_I18N && window.RD_I18N.getLang() === "en" ? "Clipboard unavailable" : "تعذّر الوصول للحافظة", "err");
       }
     });
   }
@@ -2082,9 +2151,10 @@
     $("btn-diag-clear").addEventListener("click", async () => {
       await invoke("clear_diag_logs").catch(() => {});
       cachedDiagLogs = [];
-      $("diag-log-box").dir = "rtl";
-      $("diag-log-box").textContent = "لا توجد أخطاء مسجّلة.";
-      toast("تم مسح السجل التشخيصي", "ok");
+      const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+      $("diag-log-box").dir = isEn ? "ltr" : "rtl";
+      $("diag-log-box").textContent = window.RD_I18N ? window.RD_I18N.t("diag_empty") : "لا توجد أخطاء مسجّلة.";
+      toast(window.RD_I18N && window.RD_I18N.getLang() === "en" ? "Diagnostic log cleared" : "تم مسح السجل التشخيصي", "ok");
     });
   }
 
@@ -2193,6 +2263,7 @@
     ".icon-btn-sm",
     ".nav-item",
     ".tab-btn",
+    ".stab-btn",
     ".seg-btn",
     ".ext-chip",
     ".win-btn",

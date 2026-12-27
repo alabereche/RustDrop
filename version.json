@@ -1,8 +1,8 @@
 {
-  "version": "1.5.2",
-  "notes_ar": "دعم جعل RustDrop التطبيق الافتراضي لروابط Magnet وملفات .torrent على Windows (بدون صلاحيات مسؤول) مع فتح مباشر في تبويب التورنت ومنع فتح نسختين (Single-Instance)، مع زر فتح إعدادات التطبيقات الافتراضية في Windows.",
-  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.2-windows-x64-setup.exe",
-  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.2-windows-x64-portable.zip",
+  "version": "1.5.3",
+  "notes_ar": "إضافة اللغة الإنجليزية الكاملة مع دعم RTL/LTR فوري، إعادة تنظيم الإعدادات في 4 تبويبات أنيقة (عام / التورنت / النظام والمحوّل / متقدم) بتصميم Apple System Settings، وفتح التطبيق بنافذة وسطية متناسقة (1220×780) بدلاً من ملء الشاشة.",
+  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.3-windows-x64-setup.exe",
+  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.3-windows-x64-portable.zip",
   "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.0-arm64-v8a.apk",
   "repo_url": "https://github.com/alabereche/RustDrop"
 }
