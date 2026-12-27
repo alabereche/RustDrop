@@ -87,11 +87,12 @@ html, body {
   height: 392px;
   display: grid;
   place-items: center;
-  animation: wheelPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: wheelPop 0.11s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
 }
 
 @keyframes wheelPop {
-  from { opacity: 0; transform: scale(0.84); }
+  from { opacity: 0; transform: scale(0.90); }
   to { opacity: 1; transform: scale(1); }
 }
 
@@ -101,13 +102,13 @@ html, body {
   height: 344px;
   border-radius: 50%;
   background: var(--ring-bg);
-  backdrop-filter: blur(28px) saturate(190%);
-  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 1.5px solid var(--ring-border);
   box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.44),
+    0 20px 48px rgba(0, 0, 0, 0.42),
     0 0 0 1px rgba(255, 59, 92, 0.18),
-    inset 0 1px 1px rgba(255, 255, 255, 0.32);
+    inset 0 1px 1px rgba(255, 255, 255, 0.30);
 }
 
 .wheel-svg {
@@ -121,22 +122,21 @@ html, body {
 .wedge-group {
   cursor: pointer;
   transform-origin: 0 0;
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.09s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .wedge-path {
   fill: var(--wedge-fill);
   stroke: var(--wedge-stroke);
   stroke-width: 1.5;
-  transition: fill 0.16s ease, stroke 0.16s ease;
+  transition: fill 0.09s ease, stroke 0.09s ease;
 }
 
 .wedge-group:hover .wedge-path,
 .wedge-group:focus-visible .wedge-path,
 .wedge-group.active .wedge-path {
   fill: url(#rdCoralGrad);
-  stroke: rgba(255, 255, 255, 0.55);
-  filter: url(#rdGlow);
+  stroke: rgba(255, 255, 255, 0.72);
 }
 
 .wedge-group:hover,

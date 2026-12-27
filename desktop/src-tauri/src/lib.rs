@@ -226,7 +226,36 @@ fn persist_history_internal() {
     }
 }
 
+static FFMPEG_CACHE: Lazy<Mutex<Option<(std::time::Instant, Option<String>)>>> =
+    Lazy::new(|| Mutex::new(None));
+
+fn invalidate_ffmpeg_cache() {
+    if let Ok(mut g) = FFMPEG_CACHE.lock() {
+        *g = None;
+    }
+}
+
+fn find_ffmpeg_in_path(exe_name: &str) -> Option<String> {
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let candidate = dir.join(exe_name);
+        if candidate.is_file() {
+            return Some(candidate.to_string_lossy().to_string());
+        }
+    }
+    None
+}
+
 fn resolve_ffmpeg_path() -> Option<String> {
+    // Fast cache hit (avoids redundant disk/PATH walks when opening radial wheel repeatedly)
+    if let Ok(g) = FFMPEG_CACHE.lock() {
+        if let Some((at, ref val)) = *g {
+            if at.elapsed() < Duration::from_secs(30) {
+                return val.clone();
+            }
+        }
+    }
+
     let exe_name = if cfg!(target_os = "windows") {
         "ffmpeg.exe"
     } else {
@@ -235,34 +264,29 @@ fn resolve_ffmpeg_path() -> Option<String> {
 
     // 1) Check managed one-click install inside app_data_dir/bin/
     let managed = ffmpeg_installer::managed_ffmpeg_path(&data_dir_path());
-    if managed.is_file() {
-        return Some(managed.to_string_lossy().to_string());
-    }
-
-    // 2) Check next to our own executable (portable FFmpeg support)
-    if let Ok(cur) = std::env::current_exe() {
-        if let Some(parent) = cur.parent() {
-            let candidate = parent.join(exe_name);
-            if candidate.is_file() {
-                return Some(candidate.to_string_lossy().to_string());
-            }
+    let found = if managed.is_file() {
+        Some(managed.to_string_lossy().to_string())
+    } else if let Ok(cur) = std::env::current_exe() {
+        // 2) Check next to our own executable (portable FFmpeg support)
+        let side = cur.parent().map(|p| p.join(exe_name)).filter(|c| c.is_file());
+        if let Some(c) = side {
+            Some(c.to_string_lossy().to_string())
+        } else {
+            // 3) Check system PATH directly (zero process spawn — instant!)
+            find_ffmpeg_in_path(exe_name)
         }
-    }
+    } else {
+        find_ffmpeg_in_path(exe_name)
+    };
 
-    // 3) Check system PATH
-    let mut cmd = Command::new(exe_name);
-    cmd.arg("-version");
-    #[cfg(target_os = "windows")]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    if let Ok(out) = cmd.output() {
-        if out.status.success() {
-            return Some(exe_name.to_string());
-        }
+    if let Ok(mut g) = FFMPEG_CACHE.lock() {
+        *g = Some((std::time::Instant::now(), found.clone()));
     }
-    None
+    found
 }
 
 fn probe_ffmpeg() -> FfmpegStatus {
+    invalidate_ffmpeg_cache();
     let managed_path = ffmpeg_installer::managed_ffmpeg_path(&data_dir_path());
     let is_managed = managed_path.is_file();
     if let Some(path) = resolve_ffmpeg_path() {
@@ -619,7 +643,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.3.1".to_string(),
+        app_version: "1.3.2".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -1214,7 +1238,21 @@ fn cancel_ffmpeg_install() {
 
 #[tauri::command]
 fn remove_managed_ffmpeg() -> Result<(), String> {
-    ffmpeg_installer::remove_managed_ffmpeg(&data_dir_path())
+    let res = ffmpeg_installer::remove_managed_ffmpeg(&data_dir_path());
+    invalidate_ffmpeg_cache();
+    res
+}
+
+fn init_app_data_dir_only(app: &AppHandle) -> PathBuf {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from(".rustdrop"));
+    let _ = std::fs::create_dir_all(&dir);
+    if let Ok(mut guard) = APP_DATA_DIR.lock() {
+        *guard = Some(dir.clone());
+    }
+    dir
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1222,15 +1260,22 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            init_app_state(app.handle());
-
             if let Some(target_file) = parse_convert_arg() {
+                // ULTRA-FAST PATH: Skip history load, remote config, and hidden main WebView2!
+                let _ = init_app_data_dir_only(app.handle());
                 if let Ok(mut g) = WHEEL_TARGET_PATH.lock() {
-                    *g = Some(target_file);
+                    *g = Some(target_file.clone());
                 }
-                if let Some(main_win) = app.get_webview_window("main") {
-                    let _ = main_win.hide();
-                }
+
+                // Precompute compatible formats right here for zero-IPC first-frame render
+                let ff = resolve_ffmpeg_path().is_some();
+                let preload_script = match converter::inspect_file_for_convert(&target_file, ff) {
+                    Ok(info) => match serde_json::to_string(&info) {
+                        Ok(json) => format!("window.__WHEEL_PRELOAD__ = {json};"),
+                        Err(_) => String::new(),
+                    },
+                    Err(_) => String::new(),
+                };
 
                 let wheel_size = 430.0_f64;
                 let mut builder = tauri::WebviewWindowBuilder::new(
@@ -1249,7 +1294,10 @@ pub fn run() {
                 .visible(true)
                 .focused(true);
 
-                // Position radial wheel directly at mouse cursor (or center fallback)
+                if !preload_script.is_empty() {
+                    builder = builder.initialization_script(&preload_script);
+                }
+
                 if let Ok(cursor) = app.cursor_position() {
                     let mut x = cursor.x - (wheel_size / 2.0);
                     let mut y = cursor.y - (wheel_size / 2.0);
@@ -1257,8 +1305,10 @@ pub fn run() {
                         let scale = mon.scale_factor();
                         let sw = mon.size().width as f64 / scale;
                         let sh = mon.size().height as f64 / scale;
-                        x = (cursor.x / scale - wheel_size / 2.0).clamp(8.0, (sw - wheel_size - 8.0).max(8.0));
-                        y = (cursor.y / scale - wheel_size / 2.0).clamp(8.0, (sh - wheel_size - 8.0).max(8.0));
+                        x = (cursor.x / scale - wheel_size / 2.0)
+                            .clamp(8.0, (sw - wheel_size - 8.0).max(8.0));
+                        y = (cursor.y / scale - wheel_size / 2.0)
+                            .clamp(8.0, (sh - wheel_size - 8.0).max(8.0));
                     }
                     builder = builder.position(x, y);
                 } else {
@@ -1267,11 +1317,17 @@ pub fn run() {
 
                 let _ = builder.build();
             } else {
-                // Normal launch: show main window cleanly maximized so nothing is hidden
-                if let Some(main_win) = app.get_webview_window("main") {
-                    let _ = main_win.maximize();
-                    let _ = main_win.show();
-                    let _ = main_win.set_focus();
+                // Normal launch: initialize full app state and create main window from config
+                init_app_state(app.handle());
+                if let Some(win_cfg) = app.config().app.windows.first() {
+                    if let Ok(main_win) =
+                        tauri::WebviewWindowBuilder::from_config(app.handle(), win_cfg)
+                            .and_then(|b| b.build())
+                    {
+                        let _ = main_win.maximize();
+                        let _ = main_win.show();
+                        let _ = main_win.set_focus();
+                    }
                 }
                 // Auto-register Explorer context menu on first run (HKCU, no admin needed)
                 #[cfg(target_os = "windows")]

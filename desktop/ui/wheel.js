@@ -21,13 +21,7 @@
     const [x3, y3] = polarToXY(rIn, e);
     const [x4, y4] = polarToXY(rIn, s);
     const large = e - s > 180 ? 1 : 0;
-    return [
-      `M ${x1.toFixed(2)} ${y1.toFixed(2)}`,
-      `A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`,
-      `L ${x3.toFixed(2)} ${y3.toFixed(2)}`,
-      `A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(2)} ${y4.toFixed(2)}`,
-      "Z",
-    ].join(" ");
+    return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${rOut} ${rOut} 0 ${large} 1 ${x2.toFixed(1)} ${y2.toFixed(1)} L ${x3.toFixed(1)} ${y3.toFixed(1)} A ${rIn} ${rIn} 0 ${large} 0 ${x4.toFixed(1)} ${y4.toFixed(1)} Z`;
   }
 
   function closeWheel() {
@@ -43,11 +37,11 @@
 
   function renderWheel(info) {
     const group = $("wedges-group");
-    group.innerHTML = "";
     const formats = info.formats || [];
     $("file-tag").textContent = info.file_name || "file";
 
     if (!formats.length) {
+      group.innerHTML = "";
       setCenter("!", "غير مدعوم", "err");
       return;
     }
@@ -57,6 +51,7 @@
 
     const step = 360 / formats.length;
     const svgNS = "http://www.w3.org/2000/svg";
+    const frag = document.createDocumentFragment();
 
     formats.forEach((fmt, i) => {
       const a0 = i * step;
@@ -77,34 +72,32 @@
       const [lx, ly] = polarToXY(114, mid);
       const label = document.createElementNS(svgNS, "text");
       label.setAttribute("class", "wedge-label");
-      label.setAttribute("x", lx.toFixed(2));
-      label.setAttribute("y", (ly - (fmt.needs_ffmpeg ? 5 : 0)).toFixed(2));
+      label.setAttribute("x", lx.toFixed(1));
+      label.setAttribute("y", (ly - (fmt.needs_ffmpeg ? 5 : 0)).toFixed(1));
       label.textContent = fmt.label;
       g.appendChild(label);
 
       if (fmt.needs_ffmpeg) {
         const sub = document.createElementNS(svgNS, "text");
         sub.setAttribute("class", "wedge-sub");
-        sub.setAttribute("x", lx.toFixed(2));
-        sub.setAttribute("y", (ly + 12).toFixed(2));
+        sub.setAttribute("x", lx.toFixed(1));
+        sub.setAttribute("y", (ly + 12).toFixed(1));
         sub.textContent = "FFmpeg";
         g.appendChild(sub);
       }
 
       const onEnter = () => {
-        if (busy) return;
-        setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
+        if (!busy) setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
       };
       const onLeave = () => {
-        if (busy) return;
-        setCenter(defaultBadge, info.category_label || "اختر صيغة");
+        if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");
       };
       const onPick = async () => {
         if (busy) return;
         busy = true;
         g.classList.add("active");
         $("progress-ring").hidden = false;
-        setCenter("...", `جاري التحويل إلى ${fmt.label}`);
+        setCenter("...", `تحويل إلى ${fmt.label}`);
         try {
           const outPath = await invoke("convert_file", {
             path: targetPath,
@@ -113,7 +106,7 @@
           $("progress-ring").hidden = true;
           const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
           setCenter("✓", outName, "ok");
-          setTimeout(closeWheel, 1150);
+          setTimeout(closeWheel, 950);
         } catch (e) {
           $("progress-ring").hidden = true;
           g.classList.remove("active");
@@ -121,7 +114,7 @@
           busy = false;
           setTimeout(() => {
             if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");
-          }, 2600);
+          }, 2400);
         }
       };
 
@@ -137,8 +130,10 @@
         }
       });
 
-      group.appendChild(g);
+      frag.appendChild(g);
     });
+
+    group.replaceChildren(frag);
   }
 
   $("wheel-close").addEventListener("click", closeWheel);
@@ -153,6 +148,14 @@
   });
 
   async function init() {
+    // Fast path: zero-IPC instant first-frame preload injected by Rust setup()
+    if (window.__WHEEL_PRELOAD__ && window.__WHEEL_PRELOAD__.path) {
+      fileInfo = window.__WHEEL_PRELOAD__;
+      targetPath = fileInfo.path;
+      renderWheel(fileInfo);
+      return;
+    }
+
     if (!invoke) return;
     try {
       targetPath = await invoke("get_wheel_target");
