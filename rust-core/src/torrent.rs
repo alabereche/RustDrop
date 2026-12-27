@@ -306,8 +306,13 @@ pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, R
     std::fs::create_dir_all(&out_dir)?;
     std::fs::create_dir_all(&state_dir)?;
 
+    let dht_file = state_dir.join("dht.json");
     let opts = SessionOptions {
         fastresume: true,
+        dht_config: Some(librqbit::dht::PersistentDhtConfig {
+            config_filename: Some(dht_file),
+            dump_interval: None,
+        }),
         persistence: Some(SessionPersistenceConfig::Json {
             folder: Some(state_dir),
         }),
@@ -317,7 +322,7 @@ pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, R
 
     let session = Session::new_with_opts(out_dir, opts)
         .await
-        .map_err(|e| RustDropError::Internal(format!("فشل تهيئة محرك التورنت: {e}")))?;
+        .map_err(|e| RustDropError::Internal(format!("فشل تهيئة محرك التورنت: {e:#}")))?;
 
     {
         let mut g = ENGINE.lock().unwrap();
@@ -880,5 +885,23 @@ mod tests {
         assert_eq!(s.upload_limit_kbps, 20);
         assert!(s.stop_seeding_on_complete);
         assert_eq!(s.download_limit_kbps, 0);
+    }
+
+    #[test]
+    fn initializes_session_with_explicit_dht_path() {
+        let tmp = std::env::temp_dir().join(format!("rustdrop_tr_test_{}", std::process::id()));
+        let out_dir = tmp.join("downloads");
+        let state_dir = tmp.join("state");
+        let _ = std::fs::remove_dir_all(&tmp);
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let res = rt.block_on(init_session(TorrentSettings {
+            output_dir: out_dir.to_string_lossy().to_string(),
+            state_dir: state_dir.to_string_lossy().to_string(),
+            ..Default::default()
+        }));
+        assert!(res.is_ok(), "init_session failed: {:?}", res.err());
+        assert!(state_dir.join("torrent_settings.json").exists());
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

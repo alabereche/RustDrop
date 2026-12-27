@@ -29,7 +29,7 @@ pub fn runtime() -> &'static Runtime {
 }
 
 pub fn engine_version() -> &'static str {
-    "Rust Core • v1.4.0"
+    "Rust Core • v1.4.1"
 }
 
 pub fn resolve_url_json(url: &str, options_json: &str) -> String {

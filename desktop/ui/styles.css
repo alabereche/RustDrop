@@ -724,19 +724,25 @@ input, textarea, select, [dir="ltr"] {
   flex: 0 0 auto;
 }
 
-#url-input {
+#url-input,
+#torrent-input,
+.url-well > input {
   flex: 1;
+  width: 100%;
   min-width: 0;
   border: none;
   outline: none;
   background: transparent;
+  box-shadow: none;
   color: var(--text);
   font: inherit;
   font-size: 0.94rem;
   padding: 8px 4px;
 }
 
-#url-input::placeholder {
+#url-input::placeholder,
+#torrent-input::placeholder,
+.url-well > input::placeholder {
   color: var(--muted);
   opacity: 0.72;
 }

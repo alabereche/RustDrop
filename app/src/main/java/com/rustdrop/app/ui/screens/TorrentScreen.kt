@@ -266,28 +266,35 @@ fun TorrentScreen(
                     )
                     Spacer(Modifier.width(10.dp))
                     Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                        if (magnetInput.isEmpty()) {
-                            Text(
-                                text = "magnet:?xt=urn:btih:...",
-                                color = palette.textMuted,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+                        ) {
+                            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                                if (magnetInput.isEmpty()) {
+                                    Text(
+                                        text = "magnet:?xt=urn:btih:...",
+                                        color = palette.textMuted,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                BasicTextField(
+                                    value = magnetInput,
+                                    onValueChange = onMagnetChange,
+                                    singleLine = true,
+                                    textStyle = TextStyle(
+                                        color = palette.textPrimary,
+                                        fontSize = 13.sp
+                                    ),
+                                    cursorBrush = SolidColor(palette.accentStart),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
-                        BasicTextField(
-                            value = magnetInput,
-                            onValueChange = onMagnetChange,
-                            singleLine = true,
-                            textStyle = TextStyle(
-                                color = palette.textPrimary,
-                                fontSize = 13.sp
-                            ),
-                            cursorBrush = SolidColor(palette.accentStart),
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                     if (magnetInput.isNotEmpty()) {
+                        Spacer(Modifier.width(8.dp))
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "مسح",
@@ -311,7 +318,7 @@ fun TorrentScreen(
                     )
                     GlassChipButton(
                         icon = Icons.Rounded.FileOpen,
-                        label = "ملف .torrent",
+                        label = "ملف \u200E.torrent",
                         onClick = onPickTorrentFile,
                         modifier = Modifier.weight(1f)
                     )

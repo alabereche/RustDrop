@@ -3792,7 +3792,7 @@ dependencies = [
 
 [[package]]
 name = "rustdrop-desktop"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "futures-util",
  "image",
@@ -3809,7 +3809,7 @@ dependencies = [
 
 [[package]]
 name = "rustdrop_core"
-version = "1.4.0"
+version = "1.4.1"
 dependencies = [
  "android_logger",
  "futures-util",

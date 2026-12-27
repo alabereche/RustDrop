@@ -1,6 +1,6 @@
 [package]
 name = "rustdrop_core"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "Pure Rust YouTube, multi-platform, BitTorrent, MP3/OGG/ID3 audio, and caption engine"
 

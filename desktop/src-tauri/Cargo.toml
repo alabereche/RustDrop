@@ -1,6 +1,6 @@
 [package]
 name = "rustdrop-desktop"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 description = "RustDrop Desktop — Apple Liquid Glass Downloader & Smart Radial Format Converter powered by pure Rust"
 
