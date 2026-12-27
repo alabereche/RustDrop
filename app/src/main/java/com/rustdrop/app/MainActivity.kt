@@ -18,12 +18,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rustdrop.app.data.DownloadStatus
 import com.rustdrop.app.ui.MainViewModel
 import com.rustdrop.app.ui.NavTab
@@ -53,14 +53,14 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
 
         setContent {
-            val settings by viewModel.settings.collectAsStateWithLifecycle()
-            val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
-            val urlInput by viewModel.urlInput.collectAsStateWithLifecycle()
-            val isAnalyzing by viewModel.isAnalyzing.collectAsStateWithLifecycle()
-            val errorMessage by viewModel.errorMessage.collectAsStateWithLifecycle()
-            val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-            val resolvedVideo by viewModel.resolvedVideo.collectAsStateWithLifecycle()
-            val resolvedPlaylist by viewModel.resolvedPlaylist.collectAsStateWithLifecycle()
+            val settings by viewModel.settings.collectAsState()
+            val selectedTab by viewModel.selectedTab.collectAsState()
+            val urlInput by viewModel.urlInput.collectAsState()
+            val isAnalyzing by viewModel.isAnalyzing.collectAsState()
+            val errorMessage by viewModel.errorMessage.collectAsState()
+            val downloads by viewModel.downloads.collectAsState()
+            val resolvedVideo by viewModel.resolvedVideo.collectAsState()
+            val resolvedPlaylist by viewModel.resolvedPlaylist.collectAsState()
 
             LaunchedEffect(Unit) {
                 viewModel.checkAutoPaste()

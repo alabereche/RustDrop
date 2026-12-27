@@ -136,6 +136,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isAnalyzing.value = true
         _errorMessage.value = null
 
+        if (!RustBridge.isLoaded) {
+            _isAnalyzing.value = false
+            _errorMessage.value = "تعذّر تحميل محرك Rust: ${RustBridge.loadError ?: "خطأ غير معروف"}"
+            return
+        }
+
         viewModelScope.launch {
             val s = settings.value
             val opts = ResolveOptions(
@@ -147,7 +153,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val optsJson = json.encodeToString(opts)
 
             val rawResp = withContext(Dispatchers.IO) {
-                RustBridge.nativeResolveUrl(input, optsJson)
+                runCatching { RustBridge.nativeResolveUrl(input, optsJson) }
+                    .getOrElse { """{"ok":false,"error":"${it.message ?: "خطأ في المحرك"}"}""" }
             }
 
             val parsed = runCatching {
@@ -334,10 +341,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun readClipboardUrl(): String? {
-        val ctx = getApplication<Application>()
-        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
-        val text = cm.primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim() ?: return null
-        return if (looksLikeUrl(text)) text else null
+        return runCatching {
+            val ctx = getApplication<Application>()
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return null
+            val clip = cm.primaryClip ?: return null
+            if (clip.itemCount == 0) return null
+            val text = clip.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim() ?: return null
+            if (looksLikeUrl(text)) text else null
+        }.getOrNull()
     }
 
     private fun looksLikeUrl(text: String): Boolean {

@@ -152,7 +152,6 @@ fun RustDropBottomBar(
         ) {
             // RTL layout: first item renders on the RIGHT (الرئيسية -> التحميلات -> الإعدادات)
             BottomNavItem(
-                tab = NavTab.HOME,
                 label = "الرئيسية",
                 selected = selectedTab == NavTab.HOME,
                 icon = if (selectedTab == NavTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home,
@@ -161,7 +160,6 @@ fun RustDropBottomBar(
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(
-                tab = NavTab.DOWNLOADS,
                 label = "التحميلات",
                 selected = selectedTab == NavTab.DOWNLOADS,
                 icon = if (selectedTab == NavTab.DOWNLOADS) Icons.Rounded.Download else Icons.Outlined.Download,
@@ -170,7 +168,6 @@ fun RustDropBottomBar(
                 modifier = Modifier.weight(1f)
             )
             BottomNavItem(
-                tab = NavTab.SETTINGS,
                 label = "الإعدادات",
                 selected = selectedTab == NavTab.SETTINGS,
                 icon = if (selectedTab == NavTab.SETTINGS) Icons.Rounded.Settings else Icons.Outlined.Settings,
@@ -184,7 +181,6 @@ fun RustDropBottomBar(
 
 @Composable
 private fun BottomNavItem(
-    tab: NavTab,
     label: String,
     selected: Boolean,
     icon: ImageVector,

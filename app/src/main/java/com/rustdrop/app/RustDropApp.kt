@@ -8,8 +8,8 @@ import android.os.Build
 class RustDropApp : Application() {
     override fun onCreate() {
         super.onCreate()
-        RustBridge.nativeInit()
-        createNotificationChannel()
+        RustBridge.safeInit()
+        runCatching { createNotificationChannel() }
     }
 
     private fun createNotificationChannel() {

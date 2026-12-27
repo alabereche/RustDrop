@@ -1,8 +1,33 @@
 package com.rustdrop.app
 
 object RustBridge {
+    @Volatile
+    var isLoaded: Boolean = false
+        private set
+
+    @Volatile
+    var loadError: String? = null
+        private set
+
     init {
-        System.loadLibrary("rustdrop_core")
+        try {
+            System.loadLibrary("rustdrop_core")
+            isLoaded = true
+        } catch (t: Throwable) {
+            isLoaded = false
+            loadError = t.message ?: t.javaClass.simpleName
+        }
+    }
+
+    fun safeInit(): Boolean {
+        if (!isLoaded) return false
+        return try {
+            nativeInit()
+            true
+        } catch (t: Throwable) {
+            loadError = t.message ?: t.javaClass.simpleName
+            false
+        }
     }
 
     external fun nativeInit()
