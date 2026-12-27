@@ -40,7 +40,11 @@ import java.util.UUID
 enum class NavTab { HOME, DOWNLOADS, SETTINGS }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        classDiscriminator = "kind"
+    }
     private val settingsStore = SettingsStore(application)
 
     val settings: StateFlow<AppSettings> = settingsStore.settings
@@ -157,14 +161,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .getOrElse { """{"ok":false,"error":"${it.message ?: "خطأ في المحرك"}"}""" }
             }
 
-            val parsed = runCatching {
+            var decodeError: String? = null
+            val parsed = try {
                 json.decodeFromString<ApiResponse<ResolveResult>>(rawResp)
-            }.getOrNull()
+            } catch (t: Throwable) {
+                decodeError = t.message?.take(140) ?: t.javaClass.simpleName
+                null
+            }
 
             _isAnalyzing.value = false
 
             when {
-                parsed == null -> _errorMessage.value = "تعذّر تحليل استجابة المحرك"
+                parsed == null -> _errorMessage.value =
+                    "تعذّر تحليل استجابة المحرك: ${decodeError ?: "استجابة غير صالحة"}"
                 !parsed.ok || parsed.data == null -> {
                     _errorMessage.value = parsed.error ?: "تعذّر استخراج الفيديو"
                 }

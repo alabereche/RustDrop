@@ -72,6 +72,20 @@ class MainActivity : ComponentActivity() {
 
             RustDropTheme(themeMode = settings.themeMode) {
                 val palette = LocalRustDropPalette.current
+                LaunchedEffect(palette.isDark) {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (palette.isDark) {
+                            SystemBarStyle.dark(Color.Transparent.toArgb())
+                        } else {
+                            SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
+                        },
+                        navigationBarStyle = if (palette.isDark) {
+                            SystemBarStyle.dark(Color.Transparent.toArgb())
+                        } else {
+                            SystemBarStyle.light(Color.Transparent.toArgb(), Color.Transparent.toArgb())
+                        }
+                    )
+                }
                 Scaffold(
                     modifier = Modifier
                         .fillMaxSize()

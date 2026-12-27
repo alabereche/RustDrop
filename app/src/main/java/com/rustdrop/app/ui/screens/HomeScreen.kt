@@ -209,7 +209,8 @@ fun HomeScreen(
                     singleLine = true,
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         color = palette.textPrimary,
-                        fontSize = 15.sp
+                        fontSize = 15.sp,
+                        textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
                     ),
                     cursorBrush = SolidColor(palette.accentStart),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

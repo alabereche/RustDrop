@@ -1,7 +1,9 @@
 package com.rustdrop.app.data
 
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonClassDiscriminator
 
 @Serializable
 data class ApiResponse<T>(
@@ -19,6 +21,8 @@ data class ResolveOptions(
     @SerialName("preferred_client") val preferredClient: String? = null
 )
 
+@OptIn(ExperimentalSerializationApi::class)
+@JsonClassDiscriminator("kind")
 @Serializable
 sealed class ResolveResult {
     @Serializable

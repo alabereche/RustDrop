@@ -34,7 +34,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 class DownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "kind" }
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private lateinit var notificationManager: NotificationManager
 
@@ -346,7 +346,7 @@ class DownloadService : Service() {
         const val EXTRA_TASK_ID = "task_id"
         private const val NOTIFICATION_BASE_ID = 1000
 
-        private val helperJson = Json { encodeDefaults = true; ignoreUnknownKeys = true }
+        private val helperJson = Json { encodeDefaults = true; ignoreUnknownKeys = true; classDiscriminator = "kind" }
 
         fun startDownload(context: Context, req: DownloadRequest, item: DownloadItem) {
             val intent = Intent(context, DownloadService::class.java).apply {
