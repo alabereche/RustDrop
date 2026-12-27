@@ -7,10 +7,16 @@
   <link rel="stylesheet" href="drop.css" />
 </head>
 <body>
-  <div class="bubble-stage" id="bubble" title="اسحب أي رابط فيديو أو magnet أو ملف هنا — اضغط لفتح RustDrop" data-tauri-drag-region>
-    <div class="bubble-ring" aria-hidden="true"></div>
-    <img src="logo.png" alt="RustDrop" class="bubble-logo" width="38" height="38" draggable="false" />
-    <span class="bubble-badge" id="bubble-status" hidden>✓</span>
+  <div class="bubble-wrap">
+    <div class="bubble-stage" id="bubble" title="اسحب أي رابط فيديو أو magnet أو ملف هنا — اضغط لفتح RustDrop، اسحب للتحريك، كليك يمين للإغلاق">
+      <div class="bubble-ring" aria-hidden="true"></div>
+      <div class="bubble-sheen" aria-hidden="true"></div>
+      <img src="logo.png" alt="RustDrop" class="bubble-logo" width="38" height="38" draggable="false" />
+      <span class="bubble-badge" id="bubble-status" hidden aria-hidden="true"></span>
+    </div>
+    <button type="button" class="bubble-close" id="bubble-close" title="إغلاق كرة السحب" aria-label="إغلاق كرة السحب">
+      <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
   </div>
   <script src="drop.js"></script>
 </body>

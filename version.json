@@ -1,8 +1,8 @@
 {
-  "version": "1.5.0",
-  "notes_ar": "ترقية شاملة: تسريع روابط Magnet بالـ Trackers الذكية، تطبيق حدود السرعة فوراً، بحث وتصفية ملفات التورنت، خدمة خلفية للتورنت على Android، ضغط ذكي وتحويل دفعات الصور، كرة السحب العائمة على Windows، سجل أخطاء تشخيصي آمن، وفحص التحديثات.",
-  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.0-windows-x64-setup.exe",
-  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.0-windows-x64-portable.zip",
+  "version": "1.5.1",
+  "notes_ar": "إصلاح وتطوير نسخة Windows: إصلاح كرة السحب العائمة (Drop Bubble) بالكامل مع زر إغلاق وتحريك سلس، استبدال جميع الإيموجي والرموز بأيقونات SVG موحّدة، تحسين مخطط السرعة (Sparkline) واتجاه النصوص، وإضافة حركات تفاعل مرنة وموجة ضغط (Spring & Ripple) لجميع الأزرار.",
+  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.1-windows-x64-setup.exe",
+  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.1-windows-x64-portable.zip",
   "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.0-arm64-v8a.apk",
   "repo_url": "https://github.com/alabereche/RustDrop"
 }

@@ -13,6 +13,23 @@
     : null;
   const tauriDialog = hasTauri && window.__TAURI__.dialog ? window.__TAURI__.dialog : null;
 
+  // ===== Unified Inline SVG Icons (Zero Emojis) =====
+  const ICONS = {
+    play: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M7 5.5v13a1 1 0 0 0 1.52.85l10.5-6.5a1 1 0 0 0 0-1.7l-10.5-6.5A1 1 0 0 0 7 5.5Z"/></svg>',
+    pause: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><rect x="6" y="4.5" width="4.5" height="15" rx="1.4"/><rect x="13.5" y="4.5" width="4.5" height="15" rx="1.4"/></svg>',
+    bolt: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4.5 13H11l-1 9 9.5-11H13l1-9Z"/></svg>',
+    boltSm: '<svg class="ui-ico ui-ico-inline" viewBox="0 0 24 24" width="11" height="11" fill="currentColor" aria-hidden="true"><path d="M13 2 4.5 13H11l-1 9 9.5-11H13l1-9Z"/></svg>',
+    files: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
+    folder: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5Z"/></svg>',
+    trash: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4.5A1.5 1.5 0 0 1 9.5 3h5A1.5 1.5 0 0 1 16 4.5V6"/><path d="m19 6-.8 13.2A2 2 0 0 1 16.2 21H7.8a2 2 0 0 1-2-1.8L5 6"/><path d="M10 11v5M14 11v5"/></svg>',
+    close: '<svg class="ui-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    check: '<svg class="ui-ico" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    music: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>',
+    swap: '<svg class="ui-ico" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>',
+    arrowDown: '<svg class="ui-ico ui-ico-inline" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v15"/><path d="m6 13 6 6 6-6"/></svg>',
+    arrowUp: '<svg class="ui-ico ui-ico-inline" viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V5"/><path d="m6 11 6-6 6 6"/></svg>',
+  };
+
   // ===== State =====
   let settings = {
     download_dir: "",
@@ -893,21 +910,21 @@
 
       const actions = [];
       if (t.status === "downloading") {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="cancel" title="إلغاء" aria-label="إلغاء">✕</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">${ICONS.pause}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="cancel" title="إلغاء" aria-label="إلغاء">${ICONS.close}</button>`);
       } else if (t.status === "paused" || t.status === "failed") {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="resume" title="استئناف" aria-label="استئناف">▶</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="حذف من القائمة" aria-label="حذف">🗑</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="resume" title="استئناف" aria-label="استئناف">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="حذف من القائمة" aria-label="حذف">${ICONS.trash}</button>`);
       } else if (t.status === "completed") {
         if (t.output_path && isAudioFile(t.output_path, t.ext)) {
-          actions.push(`<button type="button" class="icon-btn-sm" data-act="play" title="تشغيل في المشغل المصغّر" aria-label="تشغيل الصوت">♪</button>`);
+          actions.push(`<button type="button" class="icon-btn-sm" data-act="play" title="تشغيل في المشغل المصغّر" aria-label="تشغيل الصوت">${ICONS.music}</button>`);
         }
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="convert" title="تحويل الصيغة (دائرة ذكية)" aria-label="تحويل الصيغة">⇄</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="تشغيل الملف" aria-label="فتح الملف">▶</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="عرض في المجلد" aria-label="عرض في المجلد">📁</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة من السجل" aria-label="إزالة">✕</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="convert" title="تحويل الصيغة (دائرة ذكية)" aria-label="تحويل الصيغة">${ICONS.swap}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="تشغيل الملف" aria-label="فتح الملف">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="عرض في المجلد" aria-label="عرض في المجلد">${ICONS.folder}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة من السجل" aria-label="إزالة">${ICONS.close}</button>`);
       } else {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة" aria-label="إزالة">✕</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة" aria-label="إزالة">${ICONS.close}</button>`);
       }
 
       card.innerHTML = `
@@ -1033,9 +1050,13 @@
     const defaultSub = info.category_label || "اختر صيغة";
     let busy = false;
 
-    const setCenter = (b, s, cls = "") => {
+    const setCenter = (b, s, cls = "", isSvg = false) => {
       centerEl.className = `rd-wheel-center ${cls}`.trim();
-      badgeEl.textContent = b;
+      if (isSvg) {
+        badgeEl.innerHTML = b;
+      } else {
+        badgeEl.textContent = b;
+      }
       subEl.textContent = s;
     };
 
@@ -1098,14 +1119,14 @@
           });
           progressEl.hidden = true;
           const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
-          setCenter("✓", outName, "ok");
+          setCenter(ICONS.check, outName, "ok", true);
           lastConvOutput = String(outPath);
           toast(`تم التحويل: ${outName}`, "ok");
           if (onDone) onDone(String(outPath));
         } catch (e) {
           progressEl.hidden = true;
           g.classList.remove("active");
-          setCenter("✕", String(e).slice(0, 26), "err");
+          setCenter(ICONS.close, String(e).slice(0, 26), "err", true);
           toast(String(e), "err");
           busy = false;
           setTimeout(() => {
@@ -1454,19 +1475,27 @@
     if (!Array.isArray(samples) || samples.length < 2) return "";
     const maxVal = Math.max(...samples, 1);
     if (samples.every((v) => v <= 0)) return "";
-    const w = 220;
+    const w = 240;
     const h = 22;
     const step = w / Math.max(samples.length - 1, 1);
     const pts = samples.map((v, i) => {
       const x = (i * step).toFixed(1);
-      const y = (h - 2 - (v / maxVal) * (h - 4)).toFixed(1);
+      const y = (h - 2.5 - (v / maxVal) * (h - 5.5)).toFixed(1);
       return `${x},${y}`;
     }).join(" ");
     const areaPts = `0,${h} ${pts} ${w},${h}`;
-    return `<svg class="tr-sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
-      <polygon points="${areaPts}" fill="rgba(255,94,58,0.16)" />
-      <polyline points="${pts}" fill="none" stroke="#ff5e3a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
-    </svg>`;
+    return `<div class="tr-spark-wrap" aria-hidden="true">
+      <svg class="tr-sparkline" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="rdSparkGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ff5e3a" stop-opacity="0.28"/>
+            <stop offset="100%" stop-color="#ff5e3a" stop-opacity="0.02"/>
+          </linearGradient>
+        </defs>
+        <polygon points="${areaPts}" fill="url(#rdSparkGrad)" />
+        <polyline points="${pts}" fill="none" stroke="#ff5e3a" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" />
+      </svg>
+    </div>`;
   }
 
   function renderTorrents() {
@@ -1491,19 +1520,19 @@
             : (tr.state === "seeding" ? "tr-state-seeding" : (tr.state === "downloading" ? "work" : ""))));
 
       const meta = [
-        `<span class="phase-badge ${stateCls}">${escapeHtml(tr.state_label || tr.state)}${tr.force_started ? " ⚡" : ""}</span>`,
+        `<span class="phase-badge ${stateCls}">${escapeHtml(tr.state_label || tr.state)}${tr.force_started ? ` ${ICONS.boltSm}` : ""}</span>`,
       ];
       if (tr.total_bytes > 0) {
         meta.push(`<span dir="ltr">${escapeHtml(`${fmtBytes(tr.downloaded_bytes)} / ${fmtBytes(tr.total_bytes)}`)}</span>`);
       }
       if (tr.down_speed_bps > 0) {
-        meta.push(`<span dir="ltr">↓ ${escapeHtml(fmtSpeed(tr.down_speed_bps))}</span>`);
+        meta.push(`<span class="tr-speed-chip down" dir="ltr">${ICONS.arrowDown} ${escapeHtml(fmtSpeed(tr.down_speed_bps))}</span>`);
       }
       if (tr.up_speed_bps > 0) {
-        meta.push(`<span dir="ltr">↑ ${escapeHtml(fmtSpeed(tr.up_speed_bps))}</span>`);
+        meta.push(`<span class="tr-speed-chip up" dir="ltr">${ICONS.arrowUp} ${escapeHtml(fmtSpeed(tr.up_speed_bps))}</span>`);
       }
       if (tr.uploaded_bytes > 0) {
-        meta.push(`<span dir="ltr">مرفوع ${escapeHtml(fmtBytes(tr.uploaded_bytes))}</span>`);
+        meta.push(`<span>مرفوع <span dir="ltr">${escapeHtml(fmtBytes(tr.uploaded_bytes))}</span></span>`);
       }
       if (tr.peers_live > 0 || tr.peers_seen > 0) {
         meta.push(`<span dir="ltr">${tr.peers_live}/${tr.peers_seen} peers</span>`);
@@ -1511,7 +1540,7 @@
       if (tr.state === "downloading" && tr.eta_seconds > 0) {
         meta.push(`<span>متبقٍ ${escapeHtml(fmtEta(tr.eta_seconds))}</span>`);
       }
-      meta.push(`<span dir="ltr">${pct}%</span>`);
+      meta.push(`<span class="tr-pct" dir="ltr">${pct}%</span>`);
 
       const progHtml = tr.state === "initializing"
         ? `<progress class="dl-progress" aria-label="جاري فحص ${escapeAttr(tr.name)}"></progress>`
@@ -1523,21 +1552,21 @@
       const isActive = tr.state === "downloading" || tr.state === "seeding" || tr.state === "initializing";
       const actions = [];
       if (tr.finished && tr.primary_file_path) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="تشغيل/فتح الملف المكتمل" aria-label="فتح الملف">▶</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="تشغيل/فتح الملف المكتمل" aria-label="فتح الملف">${ICONS.play}</button>`);
       } else if (isActive) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">⏸</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">${ICONS.pause}</button>`);
       } else {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="استئناف" aria-label="استئناف">▶</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="استئناف" aria-label="استئناف">${ICONS.play}</button>`);
       }
-      actions.push(`<button type="button" class="icon-btn-sm${tr.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${tr.force_started ? "إيقاف البدء الإجباري" : "بدء إجباري (Force Start)"}" aria-label="بدء إجباري">⚡</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm${tr.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${tr.force_started ? "إيقاف البدء الإجباري" : "بدء إجباري (Force Start)"}" aria-label="بدء إجباري">${ICONS.bolt}</button>`);
       if (Array.isArray(tr.files) && tr.files.length > 0) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="تعديل الملفات المحددة" aria-label="تعديل الملفات">☰</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="تعديل الملفات المحددة" aria-label="تعديل الملفات">${ICONS.files}</button>`);
       }
-      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="فتح المجلد" aria-label="فتح المجلد">📁</button>`);
-      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="delete" title="حذف التورنت" aria-label="حذف التورنت">🗑</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="فتح المجلد" aria-label="فتح المجلد">${ICONS.folder}</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="delete" title="حذف التورنت" aria-label="حذف التورنت">${ICONS.trash}</button>`);
 
       card.innerHTML = `
-        <div class="tr-icon-badge ${badgeCls}" aria-hidden="true">${tr.finished ? "✓" : "P2P"}</div>
+        <div class="tr-icon-badge ${badgeCls}" aria-hidden="true">${tr.finished ? ICONS.check : "P2P"}</div>
         <div class="dl-main">
           <h2 class="dl-title" title="${escapeAttr(tr.name)}">${escapeHtml(tr.name)}</h2>
           <div class="dl-meta">${meta.join("")}</div>
@@ -1930,13 +1959,17 @@
   const bubbleToggle = $("setting-drop-bubble");
   if (bubbleToggle) {
     bubbleToggle.addEventListener("change", async (e) => {
+      const want = e.target.checked;
+      bubbleToggle.disabled = true;
       try {
-        const enabled = await invoke("set_drop_bubble_enabled", { enabled: e.target.checked });
+        const enabled = await invoke("set_drop_bubble_enabled", { enabled: want });
         bubbleToggle.checked = Boolean(enabled);
         toast(enabled ? "تم تشغيل كرة السحب العائمة" : "تم إغلاق كرة السحب العائمة", "ok");
       } catch (err) {
-        e.target.checked = !e.target.checked;
+        bubbleToggle.checked = !want;
         toast(String(err), "err");
+      } finally {
+        bubbleToggle.disabled = false;
       }
     });
   }
@@ -2053,6 +2086,9 @@
       }
       // Listen for drops from Floating Drop Bubble
       if (window.__TAURI__?.event?.listen) {
+        window.__TAURI__.event.listen("rustdrop://bubble-state", (event) => {
+          if (bubbleToggle) bubbleToggle.checked = Boolean(event?.payload);
+        }).catch(() => {});
         window.__TAURI__.event.listen("rustdrop://bubble-drop", (event) => {
           const p = event?.payload;
           if (!p || !p.payload) return;
@@ -2092,6 +2128,54 @@
       syncTorrentSettingsUI();
     }
   }
+
+  // ===== Tactile Spring-Physics Ripple & Press Reactions =====
+  const RIPPLE_SELECTOR = [
+    ".btn-glow",
+    ".btn-primary-sm",
+    ".glass-chip",
+    ".action-chip",
+    ".well-paste",
+    ".well-action",
+    ".icon-btn-sm",
+    ".nav-item",
+    ".tab-btn",
+    ".seg-btn",
+    ".ext-chip",
+    ".win-btn",
+    ".link-btn",
+    ".mp-play-btn",
+    ".tool-chip",
+    ".quick-folder-btn",
+    ".engine-ff-btn"
+  ].join(",");
+
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    const btn = e.target.closest(RIPPLE_SELECTOR);
+    if (!btn || btn.disabled) return;
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 1.35;
+    const x = e.clientX - rect.left - size / 2;
+    const y = e.clientY - rect.top - size / 2;
+
+    const ripple = document.createElement("span");
+    ripple.className = "rd-ripple";
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${x}px`;
+    ripple.style.top = `${y}px`;
+    btn.appendChild(ripple);
+    ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+    setTimeout(() => { if (ripple.isConnected) ripple.remove(); }, 620);
+
+    btn.classList.remove("rd-pop");
+    void btn.offsetWidth;
+    btn.classList.add("rd-pop");
+    setTimeout(() => btn.classList.remove("rd-pop"), 340);
+  }, { passive: true });
 
   init();
 })();

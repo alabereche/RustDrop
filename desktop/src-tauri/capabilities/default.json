@@ -1,10 +1,11 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for RustDrop desktop main and radial converter wheel windows",
-  "windows": ["main", "wheel"],
+  "description": "Default capability for RustDrop desktop main, radial converter wheel, and floating drop bubble windows",
+  "windows": ["main", "wheel", "drop-bubble"],
   "permissions": [
     "core:default",
+    "core:event:default",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
@@ -12,6 +13,8 @@
     "core:window:allow-is-maximized",
     "core:window:allow-hide",
     "core:window:allow-show",
+    "core:window:allow-set-focus",
+    "core:window:allow-set-always-on-top",
     "dialog:default"
   ]
 }

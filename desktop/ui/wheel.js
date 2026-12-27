@@ -28,10 +28,17 @@
     if (invoke) invoke("close_wheel_window").catch(() => {});
   }
 
-  function setCenter(badge, sub, cls = "") {
+  const SVG_CHECK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
+  const SVG_ERR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+  function setCenter(badge, sub, cls = "", isSvg = false) {
     const c = $("wheel-center");
     c.className = `wheel-center ${cls}`.trim();
-    $("center-badge").textContent = badge;
+    if (isSvg) {
+      $("center-badge").innerHTML = badge;
+    } else {
+      $("center-badge").textContent = badge;
+    }
     $("center-sub").textContent = sub;
   }
 
@@ -105,12 +112,12 @@
           });
           $("progress-ring").hidden = true;
           const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
-          setCenter("✓", outName, "ok");
+          setCenter(SVG_CHECK, outName, "ok", true);
           setTimeout(closeWheel, 950);
         } catch (e) {
           $("progress-ring").hidden = true;
           g.classList.remove("active");
-          setCenter("✕", String(e).slice(0, 26), "err");
+          setCenter(SVG_ERR, String(e).slice(0, 26), "err", true);
           busy = false;
           setTimeout(() => {
             if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");

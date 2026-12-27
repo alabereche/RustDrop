@@ -643,7 +643,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.0".to_string(),
+        app_version: "1.5.1".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -1482,6 +1482,14 @@ pub fn run() {
                         let _ = main_win.maximize();
                         let _ = main_win.show();
                         let _ = main_win.set_focus();
+                        let app_handle_close = app.handle().clone();
+                        main_win.on_window_event(move |ev| {
+                            if matches!(ev, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+                                if let Some(b) = app_handle_close.get_webview_window("drop-bubble") {
+                                    let _ = b.close();
+                                }
+                            }
+                        });
                     }
                 }
                 // Auto-register Explorer context menu on first run (HKCU, no admin needed)
@@ -1546,13 +1554,17 @@ pub fn run() {
             check_app_update,
             get_drop_bubble_status,
             set_drop_bubble_enabled,
+            close_drop_bubble,
             open_main_from_bubble,
             drop_bubble_dispatch
         ])
         .build(tauri::generate_context!())
         .expect("error while building RustDrop desktop")
-        .run(|_app_handle, event| {
+        .run(|app_handle, event| {
             if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(w) = app_handle.get_webview_window("drop-bubble") {
+                    let _ = w.close();
+                }
                 let _ = rustdrop_core::torrent_shutdown_json();
             }
         });
@@ -1605,7 +1617,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.0", "windows")
+        rustdrop_core::check_update_json("1.5.1", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -1614,14 +1626,20 @@ async fn check_app_update() -> Result<Value, String> {
 
 #[tauri::command]
 fn get_drop_bubble_status(app: AppHandle) -> bool {
-    app.get_webview_window("drop-bubble").is_some()
+    app.get_webview_window("drop-bubble")
+        .map(|w| w.is_visible().unwrap_or(true))
+        .unwrap_or(false)
 }
 
 #[tauri::command]
-fn set_drop_bubble_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+async fn set_drop_bubble_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    use tauri::Emitter;
     if enabled {
         if let Some(w) = app.get_webview_window("drop-bubble") {
+            let _ = w.unminimize();
             let _ = w.show();
+            let _ = w.set_always_on_top(true);
+            let _ = app.emit("rustdrop://bubble-state", true);
             return Ok(true);
         }
         let mut builder = tauri::WebviewWindowBuilder::new(
@@ -1630,29 +1648,60 @@ fn set_drop_bubble_enabled(app: AppHandle, enabled: bool) -> Result<bool, String
             tauri::WebviewUrl::App("drop.html".into()),
         )
         .title("RustDrop Drop Bubble")
-        .inner_size(84.0, 84.0)
+        .inner_size(88.0, 88.0)
+        .min_inner_size(88.0, 88.0)
+        .max_inner_size(88.0, 88.0)
         .resizable(false)
         .decorations(false)
         .transparent(true)
         .shadow(false)
         .always_on_top(true)
         .skip_taskbar(true)
-        .visible(true);
+        .visible(false)
+        .focused(false);
 
         if let Ok(Some(mon)) = app.primary_monitor() {
             let scale = mon.scale_factor();
+            let ox = mon.position().x as f64 / scale;
+            let oy = mon.position().y as f64 / scale;
             let sw = mon.size().width as f64 / scale;
             let sh = mon.size().height as f64 / scale;
-            builder = builder.position((sw - 112.0).max(20.0), (sh - 160.0).max(20.0));
+            builder = builder.position(
+                ox + (sw - 120.0).max(20.0),
+                oy + (sh - 170.0).max(20.0),
+            );
+        } else {
+            builder = builder.center();
         }
-        builder.build().map_err(|e| format!("تعذّر فتح كرة السحب: {e}"))?;
+        let win = builder
+            .build()
+            .map_err(|e| format!("تعذّر فتح كرة السحب: {e}"))?;
+        let _ = win.set_always_on_top(true);
+        let _ = win.show();
+        let app_clone = app.clone();
+        win.on_window_event(move |ev| {
+            if matches!(ev, tauri::WindowEvent::Destroyed) {
+                let _ = app_clone.emit("rustdrop://bubble-state", false);
+            }
+        });
+        let _ = app.emit("rustdrop://bubble-state", true);
         Ok(true)
     } else {
         if let Some(w) = app.get_webview_window("drop-bubble") {
             let _ = w.close();
         }
+        let _ = app.emit("rustdrop://bubble-state", false);
         Ok(false)
     }
+}
+
+#[tauri::command]
+fn close_drop_bubble(app: AppHandle) {
+    use tauri::Emitter;
+    if let Some(w) = app.get_webview_window("drop-bubble") {
+        let _ = w.close();
+    }
+    let _ = app.emit("rustdrop://bubble-state", false);
 }
 
 #[tauri::command]

@@ -1,10 +1,10 @@
-# RustDrop (رست دروب) — v1.5.0 (Windows & Android)
+# RustDrop (رست دروب) — v1.5.1 (Windows) & v1.5.0 (Android)
 
 تطبيق **أندرويد** و **ويندوز (Tauri 2)** خفيف وسريع لتحميل الفيديوهات والصوتيات من YouTube و Facebook و TikTok و Instagram و X/Twitter والروابط المباشرة، **ومحرك BitTorrent احترافي نقي بلغة Rust (`librqbit 8.1.1`)** مع تسريع Trackers وتحديث حدود السرعة فوراً، بالإضافة إلى **محوّل صيغ دائري ذكي فوري (Smart Radial Wheel)** مع **الضغط الذكي وتحويل دفعات الصور (Batch)**، و**كرة السحب العائمة (Drop Bubble)** على ويندوز، و**سجل الأخطاء التشخيصي الآمن**، و**فحص التحديثات التلقائي**، ومثبّت **FFmpeg سريع بـ 8 اتصالات متوازية عبر GitHub CDN**، بواجهة عربية **RTL** بتصميم **Apple Liquid Glass + Neumorphism**.
 
-## التحميل المباشر (v1.5.0)
-- **Windows x64 v1.5.0 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.5.0-windows-x64-setup.exe`](releases/RustDrop-v1.5.0-windows-x64-setup.exe) (~5.84 MiB / 6,127,870 bytes)
-- **Windows x64 v1.5.0 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.5.0-windows-x64-portable.zip`](releases/RustDrop-v1.5.0-windows-x64-portable.zip) (~7.65 MiB / 8,025,507 bytes — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
+## التحميل المباشر
+- **Windows x64 v1.5.1 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.5.1-windows-x64-setup.exe`](releases/RustDrop-v1.5.1-windows-x64-setup.exe) (~5.85 MiB / 6,136,458 bytes)
+- **Windows x64 v1.5.1 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.5.1-windows-x64-portable.zip`](releases/RustDrop-v1.5.1-windows-x64-portable.zip) (~7.66 MiB / 8,036,027 bytes — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
 - **Android arm64-v8a v1.5.0 (APK موقّع v2):** [`releases/RustDrop-v1.5.0-arm64-v8a.apk`](releases/RustDrop-v1.5.0-arm64-v8a.apk) (~11.96 MiB / 12,546,210 bytes)
 
 ## المميزات الأساسية

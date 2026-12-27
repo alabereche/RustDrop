@@ -3,6 +3,7 @@
   margin: 0;
   padding: 0;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 html, body {
@@ -10,73 +11,194 @@ html, body {
   height: 100%;
   background: transparent;
   overflow: hidden;
-  font-family: system-ui, sans-serif;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.bubble-wrap {
+  position: relative;
+  width: 84px;
+  height: 84px;
+  margin: 2px auto;
+  display: grid;
+  place-items: center;
 }
 
 .bubble-stage {
   position: relative;
-  width: 74px;
-  height: 74px;
-  margin: 3px auto;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   display: grid;
   place-items: center;
-  cursor: pointer;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.34), rgba(20, 22, 34, 0.86));
-  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  cursor: grab;
+  overflow: visible;
+  background:
+    radial-gradient(circle at 28% 22%, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0.08) 38%, rgba(20, 22, 34, 0.88) 82%);
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
   box-shadow:
-    0 12px 26px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.5);
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s ease;
+    0 12px 26px rgba(0, 0, 0, 0.40),
+    0 2px 8px rgba(255, 94, 58, 0.18),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.52);
+  transform: scale(1);
+  transition:
+    transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.2s ease,
+    box-shadow 0.25s ease;
+  animation: bubbleIn 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .bubble-stage:hover {
-  transform: scale(1.06);
-  border-color: #ff5e3a;
+  transform: scale(1.08);
+  border-color: rgba(255, 94, 58, 0.9);
+  box-shadow:
+    0 16px 32px rgba(0, 0, 0, 0.48),
+    0 0 22px rgba(255, 94, 58, 0.34),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.65);
+}
+
+.bubble-stage:active {
+  cursor: grabbing;
+  transform: scale(0.92);
 }
 
 .bubble-stage.drag-over {
-  transform: scale(1.1);
+  transform: scale(1.13);
   border-color: #ff3b5c;
-  background: radial-gradient(circle at 30% 25%, rgba(255, 94, 58, 0.55), rgba(255, 59, 92, 0.82));
+  background: radial-gradient(circle at 30% 25%, rgba(255, 118, 72, 0.72), rgba(255, 59, 92, 0.90));
+  box-shadow:
+    0 18px 34px rgba(255, 59, 92, 0.45),
+    0 0 26px rgba(255, 94, 58, 0.55);
+}
+
+.bubble-stage.popped {
+  animation: bubblePop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.bubble-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 48%);
+  pointer-events: none;
 }
 
 .bubble-ring {
   position: absolute;
-  inset: -4px;
+  inset: -6px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 94, 58, 0.0);
-  transition: border-color 0.15s ease;
+  border: 2px solid rgba(255, 94, 58, 0);
   pointer-events: none;
+  transition: border-color 0.2s ease, transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .bubble-stage.drag-over .bubble-ring {
-  border-color: rgba(255, 94, 58, 0.85);
+  border-color: rgba(255, 94, 58, 0.88);
+  animation: ringPulse 0.9s ease-in-out infinite;
 }
 
 .bubble-logo {
-  width: 38px;
-  height: 38px;
+  width: 36px;
+  height: 36px;
   border-radius: 11px;
   pointer-events: none;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.35));
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.bubble-stage:hover .bubble-logo {
+  transform: scale(1.06);
+}
+
+.bubble-stage:active .bubble-logo {
+  transform: scale(0.9);
 }
 
 .bubble-badge {
   position: absolute;
-  bottom: 2px;
-  right: 2px;
-  width: 22px;
-  height: 22px;
+  bottom: -2px;
+  right: -2px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: #30d158;
   color: #fff;
-  font-size: 12px;
-  font-weight: 700;
   display: grid;
   place-items: center;
   border: 2px solid #141622;
+  box-shadow: 0 4px 10px rgba(48, 209, 88, 0.45);
+  animation: badgePop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 
 .bubble-badge[hidden] {
   display: none !important;
+}
+
+.bubble-close {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: rgba(22, 24, 34, 0.9);
+  color: rgba(255, 255, 255, 0.88);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: scale(0.75);
+  transition:
+    opacity 0.18s ease,
+    transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.bubble-wrap:hover .bubble-close,
+.bubble-close:focus-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.bubble-close:hover {
+  background: #ff3b5c;
+  border-color: transparent;
+  transform: scale(1.12);
+}
+
+.bubble-close:active {
+  transform: scale(0.86);
+}
+
+@keyframes bubbleIn {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes bubblePop {
+  0% { transform: scale(0.9); }
+  55% { transform: scale(1.14); }
+  100% { transform: scale(1); }
+}
+
+@keyframes badgePop {
+  from { opacity: 0; transform: scale(0.3); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes ringPulse {
+  0%, 100% { transform: scale(1); opacity: 0.9; }
+  50% { transform: scale(1.14); opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble-stage,
+  .bubble-ring,
+  .bubble-logo,
+  .bubble-badge,
+  .bubble-close {
+    animation: none !important;
+    transition: none !important;
+  }
 }
