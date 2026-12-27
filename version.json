@@ -1,8 +1,8 @@
 {
-  "version": "1.5.3",
-  "notes_ar": "إضافة اللغة الإنجليزية الكاملة مع دعم RTL/LTR فوري، إعادة تنظيم الإعدادات في 4 تبويبات أنيقة (عام / التورنت / النظام والمحوّل / متقدم) بتصميم Apple System Settings، وفتح التطبيق بنافذة وسطية متناسقة (1220×780) بدلاً من ملء الشاشة.",
-  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.3-windows-x64-setup.exe",
-  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.3-windows-x64-portable.zip",
-  "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.0-arm64-v8a.apk",
+  "version": "1.5.4",
+  "notes_ar": "ساعة ذهبية ثلاثية الأبعاد بلمسة Neumorphism حقيقية (متزامنة لحظياً مع ساعة الجهاز في الوضع الليلي Obsidian والنهاري Porcelain مع ميل 3D تفاعلي)، أزرار إجراءات ثلاثية الأبعاد متفاعلة (توهّج ومعادل صوت للملف المشغَّل، علامة صح خضراء للفتح، وميض أزرق للمجلد)، إصلاح تمركز وأبعاد المشغّل المصغّر وزر الإيقاف/التشغيل بدون تداخل، وتوحيد أيقونة تطبيق الأندرويد (v1.5.1) لتطابق أيقونة الكمبيوتر تماماً.",
+  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.4-windows-x64-setup.exe",
+  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.4-windows-x64-portable.zip",
+  "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.1-arm64-v8a.apk",
   "repo_url": "https://github.com/alabereche/RustDrop"
 }

@@ -108,7 +108,7 @@ fun HomeScreen(
                         )
                     )
                     Text(
-                        text = "رست دروب • v1.5",
+                        text = "رست دروب • v1.5.1",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = palette.textMuted,
                             fontSize = 11.sp

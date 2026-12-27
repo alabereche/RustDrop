@@ -1,11 +1,11 @@
-# RustDrop (رست دروب) — v1.5.3 (Windows) & v1.5.0 (Android)
+# RustDrop (رست دروب) — v1.5.4 (Windows) & v1.5.1 (Android)
 
-تطبيق **أندرويد** و **ويندوز (Tauri 2)** خفيف وسريع لتحميل الفيديوهات والصوتيات من YouTube و Facebook و TikTok و Instagram و X/Twitter والروابط المباشرة، **ومحرك BitTorrent احترافي نقي بلغة Rust (`librqbit 8.1.1`)** مع تسريع Trackers وتحديث حدود السرعة فوراً ودعم **روابط Magnet وملفات `.torrent` الافتراضية مع Single-Instance**، بالإضافة إلى **محوّل صيغ دائري ذكي فوري (Smart Radial Wheel)** مع **الضغط الذكي وتحويل دفعات الصور (Batch)**، و**كرة السحب العائمة (Drop Bubble)** على ويندوز، و**دعم اللغتين العربية (RTL) والإنجليزية (LTR)**، و**إعدادات منظّمة بتصميم Apple System Settings**، و**سجل الأخطاء التشخيصي الآمن**، و**فحص التحديثات التلقائي**، ومثبّت **FFmpeg سريع بـ 8 اتصالات متوازية عبر GitHub CDN**.
+تطبيق **أندرويد** و **ويندوز (Tauri 2)** خفيف وسريع لتحميل الفيديوهات والصوتيات من YouTube و Facebook و TikTok و Instagram و X/Twitter والروابط المباشرة، **ومحرك BitTorrent احترافي نقي بلغة Rust (`librqbit 8.1.1`)** مع تسريع Trackers وتحديث حدود السرعة فوراً ودعم **روابط Magnet وملفات `.torrent` الافتراضية مع Single-Instance**، بالإضافة إلى **محوّل صيغ دائري ذكي فوري (Smart Radial Wheel)** مع **الضغط الذكي وتحويل دفعات الصور (Batch)**، و**ساعة ذهبية ثلاثية الأبعاد بلمسة Neumorphism**، و**كرة السحب العائمة (Drop Bubble)** على ويندوز، و**دعم اللغتين العربية (RTL) والإنجليزية (LTR)**، و**إعدادات منظّمة بتصميم Apple System Settings**، و**سجل الأخطاء التشخيصي الآمن**، و**فحص التحديثات التلقائي**، ومثبّت **FFmpeg سريع بـ 8 اتصالات متوازية عبر GitHub CDN**.
 
 ## التحميل المباشر
-- **Windows x64 v1.5.3 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.5.3-windows-x64-setup.exe`](releases/RustDrop-v1.5.3-windows-x64-setup.exe) (~5.87 MiB / 6,154,290 bytes)
-- **Windows x64 v1.5.3 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.5.3-windows-x64-portable.zip`](releases/RustDrop-v1.5.3-windows-x64-portable.zip) (~7.69 MiB / 8,066,117 bytes — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
-- **Android arm64-v8a v1.5.0 (APK موقّع v2):** [`releases/RustDrop-v1.5.0-arm64-v8a.apk`](releases/RustDrop-v1.5.0-arm64-v8a.apk) (~11.96 MiB / 12,546,210 bytes)
+- **Windows x64 v1.5.4 (مثبّت NSIS — Tauri 2):** [`releases/RustDrop-v1.5.4-windows-x64-setup.exe`](releases/RustDrop-v1.5.4-windows-x64-setup.exe) (~5.88 MiB / 6,162,907 bytes)
+- **Windows x64 v1.5.4 (نسخة محمولة Portable ZIP):** [`releases/RustDrop-v1.5.4-windows-x64-portable.zip`](releases/RustDrop-v1.5.4-windows-x64-portable.zip) (~7.73 MiB / 8,104,416 bytes — تشمل `RustDrop.exe` + `WebView2Loader.dll`)
+- **Android arm64-v8a v1.5.1 (APK موقّع v2 — أيقونة موحّدة مطابقة للكمبيوتر):** [`releases/RustDrop-v1.5.1-arm64-v8a.apk`](releases/RustDrop-v1.5.1-arm64-v8a.apk) (~12.32 MiB / 12,919,338 bytes)
 
 ## المميزات الأساسية
 - **محرك Rust نقي مشترك (`rust-core v1.5.0`):** يُشغّل نسختي Android و Windows بنفس المنطق (`media_tools`، `diag`، `updater`، `torrent`).

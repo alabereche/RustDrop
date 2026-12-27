@@ -20,8 +20,8 @@ android {
         applicationId = "com.rustdrop.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.5.1"
 
         ndk {
             abiFilters += listOf("arm64-v8a")

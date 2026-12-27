@@ -1476,36 +1476,65 @@ details[open] > .adv-summary::before { transform: rotate(-90deg); }
 .mini-player {
   position: fixed;
   bottom: 18px;
-  left: 50%;
+  /* RTL default: sidebar sits on the right (252px + 16px margin + 16px gap = 284px) */
+  left: calc((100vw - 284px) / 2);
   transform: translateX(-50%);
-  width: min(740px, calc(100vw - 320px));
-  min-width: 440px;
+  width: min(680px, calc(100vw - 324px));
+  min-width: 0;
   z-index: 40;
   border-radius: 999px;
-  padding: 8px 14px 8px 12px;
+  padding: 9px 14px 9px 12px;
   display: flex;
   align-items: center;
   gap: 12px;
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.36),
+    0 0 0 1px var(--glass-border),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  animation: mpSlideUp 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
-.mini-player[hidden] { display: none; }
+
+html[dir="ltr"] .mini-player {
+  left: calc(284px + (100vw - 300px) / 2);
+  padding: 9px 12px 9px 14px;
+}
+
+.mini-player[hidden] { display: none !important; }
+
+@keyframes mpSlideUp {
+  from { opacity: 0; transform: translate(-50%, 24px) scale(0.95); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
 
 .mp-thumb {
   width: 44px;
   height: 44px;
   border-radius: 50%;
   object-fit: cover;
-  border: 2px solid rgba(255, 255, 255, 0.25);
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
   flex: 0 0 44px;
 }
 
+.mp-thumb.spinning {
+  animation: vinylSpin 14s linear infinite;
+}
+
+@keyframes vinylSpin {
+  to { transform: rotate(360deg); }
+}
+
 .mp-info {
-  min-width: 110px;
-  max-width: 210px;
+  flex: 0 1 180px;
+  min-width: 90px;
+  max-width: 190px;
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 .mp-info strong {
-  font-size: 0.83rem;
+  font-size: 0.84rem;
+  font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1513,27 +1542,44 @@ details[open] > .adv-summary::before { transform: rotate(-90deg); }
 .mp-info span {
   font-size: 0.72rem;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .mp-play-btn {
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
-  border: none;
+  border: 1px solid rgba(255, 255, 255, 0.26);
   background: var(--accent-grad);
   color: #fff;
   display: grid;
   place-items: center;
   cursor: pointer;
-  box-shadow: 0 6px 16px var(--accent-glow);
+  flex: 0 0 40px;
+  box-shadow:
+    0 8px 18px var(--accent-glow),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.35);
+}
+
+.mp-play-btn svg {
+  display: block;
+  pointer-events: none;
+}
+
+.mp-play-btn svg[hidden] {
+  display: none !important;
 }
 
 .mp-seek-wrap {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 120px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
 
@@ -2861,10 +2907,15 @@ dialog.wheel-modal::backdrop {
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .stab-btn.active {
+  html:not(:has(> head > meta[name="color-scheme"][content="light"])) .stab-btn.active {
     background: rgba(255, 255, 255, 0.12);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
+}
+
+html:has(> head > meta[name="color-scheme"][content="dark"]) .stab-btn.active {
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 
 .settings-panels {
@@ -3021,6 +3072,255 @@ html[dir="ltr"] .page-subtitle {
     animation: none !important;
   }
 }
+
+/* ===== v1.5.4 Luxury 3D Neumorphic Gold Analog Clock ===== */
+.neo-clock-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  perspective: 520px;
+}
+
+.neo-clock-bezel {
+  width: 176px;
+  height: 176px;
+  padding: 10px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, #212536, #0d0f18);
+  box-shadow:
+    12px 14px 28px rgba(0, 0, 0, 0.62),
+    -8px -8px 20px rgba(255, 255, 255, 0.055),
+    inset 0 1.5px 1.5px rgba(255, 255, 255, 0.14),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 224, 150, 0.18);
+  transform: rotateX(var(--clk-rx, 0deg)) rotateY(var(--clk-ry, 0deg));
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  position: relative;
+}
+
+.neo-clock-shell:hover .neo-clock-bezel {
+  box-shadow:
+    14px 18px 32px rgba(0, 0, 0, 0.7),
+    -8px -8px 22px rgba(255, 232, 175, 0.08),
+    0 0 24px rgba(217, 164, 56, 0.18),
+    inset 0 1.5px 2px rgba(255, 240, 196, 0.22),
+    inset 0 -3px 6px rgba(0, 0, 0, 0.6);
+}
+
+.neo-clock-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.clk-dial-bg {
+  fill: url(#clkDialDark);
+}
+
+.clk-ring-sub {
+  stroke: rgba(240, 200, 105, 0.24);
+}
+
+.clk-tick-minor {
+  stroke: rgba(255, 255, 255, 0.24);
+  stroke-width: 1.05;
+  stroke-linecap: round;
+}
+
+.clk-tick-hour {
+  stroke: #e4b64b;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.clk-tick-cardinal {
+  fill: url(#clkGoldHand);
+}
+
+.clk-brand {
+  fill: rgba(245, 208, 118, 0.78);
+  font-size: 7.4px;
+  font-weight: 700;
+  letter-spacing: 2.2px;
+  font-family: system-ui, -apple-system, sans-serif;
+}
+
+.clk-weekday {
+  fill: rgba(255, 255, 255, 0.48);
+  font-size: 7.2px;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+}
+
+.clk-date-bg {
+  fill: rgba(8, 10, 16, 0.85);
+  stroke: rgba(228, 182, 75, 0.48);
+  stroke-width: 0.9;
+}
+
+.clk-date-txt {
+  fill: #ffe7a3;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.neo-clock-digital {
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+  color: #e6bc5c;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgba(15, 17, 26, 0.65);
+  border: 1px solid rgba(228, 182, 75, 0.24);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+/* Light-mode porcelain 3D neumorphism for the clock (respects explicit dark meta override!) */
+@media (prefers-color-scheme: light) {
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .neo-clock-bezel {
+    background: linear-gradient(145deg, #fbfcff, #dde2ee);
+    box-shadow:
+      10px 12px 24px rgba(105, 118, 148, 0.34),
+      -8px -8px 20px rgba(255, 255, 255, 0.95),
+      inset 0 1.5px 2px rgba(255, 255, 255, 0.98),
+      inset 0 -3px 6px rgba(130, 142, 170, 0.22);
+    border: 1px solid rgba(212, 161, 53, 0.35);
+  }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-dial-bg { fill: url(#clkDialLight); }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-ring-sub { stroke: rgba(176, 126, 26, 0.32); }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-tick-minor { stroke: rgba(45, 52, 72, 0.32); }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-tick-hour { stroke: #b88318; }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-brand { fill: #9c6a0d; }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-weekday { fill: rgba(45, 52, 72, 0.72); }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-date-bg { fill: #f4f6fb; stroke: rgba(184, 131, 24, 0.58); }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-date-txt { fill: #6e4805; }
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .neo-clock-digital {
+    color: #8f5f0a;
+    background: rgba(255, 255, 255, 0.78);
+    border-color: rgba(184, 131, 24, 0.32);
+    box-shadow: inset 0 1px 2px rgba(110, 122, 150, 0.16);
+  }
+}
+
+/* Explicit light theme via color-scheme meta */
+html:has(> head > meta[name="color-scheme"][content="light"]) .neo-clock-bezel {
+  background: linear-gradient(145deg, #fbfcff, #dde2ee);
+  box-shadow:
+    10px 12px 24px rgba(105, 118, 148, 0.34),
+    -8px -8px 20px rgba(255, 255, 255, 0.95),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.98),
+    inset 0 -3px 6px rgba(130, 142, 170, 0.22);
+  border: 1px solid rgba(212, 161, 53, 0.35);
+}
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-dial-bg { fill: url(#clkDialLight); }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-ring-sub { stroke: rgba(176, 126, 26, 0.32); }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-tick-minor { stroke: rgba(45, 52, 72, 0.32); }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-tick-hour { stroke: #b88318; }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-brand { fill: #9c6a0d; }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-weekday { fill: rgba(45, 52, 72, 0.72); }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-date-bg { fill: #f4f6fb; stroke: rgba(184, 131, 24, 0.58); }
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-date-txt { fill: #6e4805; }
+html:has(> head > meta[name="color-scheme"][content="light"]) .neo-clock-digital {
+  color: #8f5f0a;
+  background: rgba(255, 255, 255, 0.78);
+  border-color: rgba(184, 131, 24, 0.32);
+  box-shadow: inset 0 1px 2px rgba(110, 122, 150, 0.16);
+}
+
+/* ===== v1.5.4 Elevated 3D Reactive Stateful Action Buttons ===== */
+.icon-btn-sm {
+  width: 35px;
+  height: 35px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.03));
+  box-shadow:
+    0 4px 10px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+html:has(meta[name="color-scheme"][content="light"]) .icon-btn-sm {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.96), rgba(235, 239, 248, 0.82));
+  box-shadow:
+    0 3px 8px rgba(90, 102, 130, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.icon-btn-sm.is-playing {
+  background: var(--accent-grad) !important;
+  color: #fff !important;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  box-shadow:
+    0 0 18px rgba(255, 78, 86, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4) !important;
+}
+
+.icon-btn-sm.is-paused-track {
+  background: rgba(255, 94, 58, 0.2) !important;
+  color: var(--accent-a) !important;
+  border-color: rgba(255, 94, 58, 0.48) !important;
+}
+
+.icon-btn-sm.is-flash-ok {
+  background: linear-gradient(135deg, #28c76f, #1ea858) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+  box-shadow: 0 0 16px rgba(48, 209, 88, 0.48) !important;
+  transform: scale(1.12) !important;
+}
+
+.icon-btn-sm.is-flash-blue {
+  background: linear-gradient(135deg, #0a84ff, #38a2ff) !important;
+  color: #fff !important;
+  border-color: transparent !important;
+  box-shadow: 0 0 14px rgba(10, 132, 255, 0.42) !important;
+  transform: scale(1.1) !important;
+}
+
+.icon-btn-sm[data-act="convert"]:hover .ui-ico {
+  transform: rotate(180deg) scale(1.08);
+}
+
+/* Animated 3-bar equalizer SVG for active audio track */
+.rd-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 13px;
+  pointer-events: none;
+}
+
+.rd-eq i {
+  display: block;
+  width: 2.5px;
+  border-radius: 2px;
+  background: currentColor;
+  animation: rdEqBounce 0.72s ease-in-out infinite alternate;
+}
+
+.rd-eq i:nth-child(1) { height: 5px; animation-delay: 0s; }
+.rd-eq i:nth-child(2) { height: 12px; animation-delay: 0.2s; }
+.rd-eq i:nth-child(3) { height: 7px; animation-delay: 0.36s; }
+
+@keyframes rdEqBounce {
+  from { height: 4px; }
+  to { height: 13px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-thumb.spinning,
+  .rd-eq i,
+  .neo-clock-bezel {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
 
 
 

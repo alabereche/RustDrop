@@ -37,7 +37,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.5.3</span>
+        <span class="version-pill">v1.5.4</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="تصغير النافذة" title="تصغير" data-i18n-title="win_min">
@@ -107,19 +107,118 @@
 
         <div class="sidebar-spacer"></div>
 
-        <!-- Engine Status Card -->
-        <div class="engine-card neu-well">
-          <div class="engine-row">
-            <span class="status-dot ok" id="engine-dot" aria-hidden="true"></span>
-            <strong id="sidebar-engine-ver">Rust Core • v1.5.0</strong>
+        <!-- Luxury 3D Neumorphic Gold Analog Clock (Synced to PC Time) -->
+        <div class="neo-clock-shell" id="neo-clock" role="img" aria-label="ساعة RustDrop الحية">
+          <div class="neo-clock-bezel">
+            <svg class="neo-clock-svg" viewBox="0 0 220 220" aria-hidden="true">
+              <defs>
+                <!-- Concave sculpted dial face gradients -->
+                <radialGradient id="clkDialDark" cx="46%" cy="38%" r="65%">
+                  <stop offset="0%" stop-color="#222638" />
+                  <stop offset="55%" stop-color="#141724" />
+                  <stop offset="100%" stop-color="#0a0c14" />
+                </radialGradient>
+                <radialGradient id="clkDialLight" cx="46%" cy="38%" r="65%">
+                  <stop offset="0%" stop-color="#ffffff" />
+                  <stop offset="60%" stop-color="#eef0f6" />
+                  <stop offset="100%" stop-color="#d7dce8" />
+                </radialGradient>
+                <!-- Brushed metallic gold bezel chamfer -->
+                <linearGradient id="clkGoldRing" x1="15%" y1="10%" x2="85%" y2="90%">
+                  <stop offset="0%" stop-color="#fff1bc" />
+                  <stop offset="22%" stop-color="#d9a438" />
+                  <stop offset="50%" stop-color="#875a0c" />
+                  <stop offset="76%" stop-color="#f6d578" />
+                  <stop offset="100%" stop-color="#a87416" />
+                </linearGradient>
+                <!-- 3D Faceted Gold Hour/Minute hand gradients -->
+                <linearGradient id="clkGoldHand" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#9e6d12" />
+                  <stop offset="48%" stop-color="#ffedb0" />
+                  <stop offset="52%" stop-color="#f3c44f" />
+                  <stop offset="100%" stop-color="#8f600b" />
+                </linearGradient>
+                <linearGradient id="clkSecGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#ffeaa3" />
+                  <stop offset="50%" stop-color="#ffbe4a" />
+                  <stop offset="100%" stop-color="#c98512" />
+                </linearGradient>
+                <radialGradient id="clkGoldCap" cx="38%" cy="32%" r="62%">
+                  <stop offset="0%" stop-color="#fff7d4" />
+                  <stop offset="45%" stop-color="#e3ad38" />
+                  <stop offset="85%" stop-color="#8e5f0d" />
+                  <stop offset="100%" stop-color="#5c3c05" />
+                </radialGradient>
+                <!-- Subtle curved glass dome reflection -->
+                <linearGradient id="clkGlass" x1="20%" y1="0%" x2="72%" y2="75%">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16" />
+                  <stop offset="42%" stop-color="#ffffff" stop-opacity="0.03" />
+                  <stop offset="48%" stop-color="#ffffff" stop-opacity="0" />
+                </linearGradient>
+                <filter id="clkHandShadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="1.4" dy="3.2" stdDeviation="2.4" flood-color="#000000" flood-opacity="0.52" />
+                </filter>
+                <filter id="clkSecShadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="1" dy="2.5" stdDeviation="1.6" flood-color="#000000" flood-opacity="0.45" />
+                </filter>
+                <filter id="clkInnerShadow" x="-10%" y="-10%" width="120%" height="120%">
+                  <feOffset dx="0" dy="3" />
+                  <feGaussianBlur stdDeviation="5" result="off" />
+                  <feComposite operator="out" in="SourceGraphic" in2="off" result="inv" />
+                  <feFlood flood-color="#000000" flood-opacity="0.48" result="col" />
+                  <feComposite operator="in" in="col" in2="inv" result="sh" />
+                  <feComposite operator="over" in="sh" in2="SourceGraphic" />
+                </filter>
+              </defs>
+
+              <!-- Outer Brushed Gold Chamfer Ring -->
+              <circle cx="110" cy="110" r="102" fill="none" stroke="url(#clkGoldRing)" stroke-width="2.4" opacity="0.92" />
+              <!-- Recessed Concave Dial Face -->
+              <circle class="clk-dial-bg" cx="110" cy="110" r="99" filter="url(#clkInnerShadow)" />
+              <!-- Subtle guilloche concentric watch rings -->
+              <circle class="clk-ring-sub" cx="110" cy="110" r="88" fill="none" stroke-width="0.6" />
+              <circle class="clk-ring-sub" cx="110" cy="110" r="76" fill="none" stroke-width="0.5" stroke-dasharray="1.5 3.5" />
+              <circle class="clk-ring-sub" cx="110" cy="110" r="46" fill="none" stroke-width="0.5" opacity="0.6" />
+
+              <!-- 60 Precision Ticks & Gold Hour Batons (populated cleanly by JS) -->
+              <g id="clk-ticks"></g>
+
+              <!-- Micro-engraved Brand & Day Window -->
+              <text class="clk-brand" x="110" y="70" text-anchor="middle">RUSTDROP</text>
+              <text class="clk-weekday" id="clk-weekday" x="110" y="158" text-anchor="middle">SUN</text>
+              <g class="clk-date-win">
+                <rect class="clk-date-bg" x="150" y="100" width="24" height="20" rx="4" />
+                <text class="clk-date-txt" id="clk-day" x="162" y="114.2" text-anchor="middle">27</text>
+              </g>
+
+              <!-- 3D Faceted Gold Hour Hand -->
+              <g id="clk-hour" transform="rotate(0 110 110)" filter="url(#clkHandShadow)">
+                <polygon points="110,54 115.2,110 110,121 104.8,110" fill="url(#clkGoldHand)" />
+                <line x1="110" y1="57" x2="110" y2="115" stroke="#fff7d6" stroke-width="0.7" opacity="0.65" />
+              </g>
+
+              <!-- 3D Faceted Gold Minute Hand -->
+              <g id="clk-min" transform="rotate(0 110 110)" filter="url(#clkHandShadow)">
+                <polygon points="110,30 113.8,110 110,124 106.2,110" fill="url(#clkGoldHand)" />
+                <line x1="110" y1="34" x2="110" y2="118" stroke="#fff7d6" stroke-width="0.65" opacity="0.6" />
+              </g>
+
+              <!-- Sweeping Champagne-Gold Second Hand -->
+              <g id="clk-sec" transform="rotate(0 110 110)" filter="url(#clkSecShadow)">
+                <line x1="110" y1="138" x2="110" y2="25" stroke="url(#clkSecGold)" stroke-width="1.6" stroke-linecap="round" />
+                <circle cx="110" cy="128" r="3.4" fill="url(#clkGoldCap)" />
+              </g>
+
+              <!-- 3D Domed Gold Center Pinion Cap -->
+              <circle cx="110" cy="110" r="7.2" fill="url(#clkGoldCap)" filter="url(#clkHandShadow)" />
+              <circle cx="110" cy="110" r="2.6" fill="#5c3c05" opacity="0.55" />
+              <circle cx="108.6" cy="108.4" r="1.5" fill="#fff8dc" opacity="0.85" />
+
+              <!-- Curved Sapphire Crystal Specular Glare -->
+              <ellipse cx="86" cy="64" rx="58" ry="34" fill="url(#clkGlass)" transform="rotate(-24 86 64)" pointer-events="none" />
+            </svg>
           </div>
-          <div class="engine-sub">
-            <span id="sidebar-config-label">العملاء: built-in</span>
-          </div>
-          <button type="button" class="engine-sub engine-ff-btn" id="btn-sidebar-ffmpeg" title="انقر لإدارة أو تثبيت FFmpeg">
-            <span class="mini-dot" id="sidebar-ff-dot" aria-hidden="true"></span>
-            <span id="sidebar-ff-label">جاري فحص FFmpeg...</span>
-          </button>
+          <div class="neo-clock-digital" id="clk-digital" dir="ltr" aria-hidden="true">00:00</div>
         </div>
 
         <button type="button" class="quick-folder-btn glass-chip" id="btn-open-dl-folder">
@@ -663,7 +762,7 @@
                   <div class="group-row">
                     <div class="group-row-meta">
                       <strong data-i18n="set_upd_label">تحديثات RustDrop</strong>
-                      <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.3</span>
+                      <span class="hint" id="update-status-text">الإصدار الحالي: v1.5.4</span>
                     </div>
                     <div class="btn-row" style="gap:8px;flex-shrink:0;">
                       <button type="button" class="btn-primary-sm" id="btn-check-update" data-i18n="btn_check_upd">فحص التحديثات</button>

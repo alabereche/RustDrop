@@ -69,7 +69,7 @@ import com.rustdrop.app.ui.theme.LocalRustDropPalette
 @Composable
 fun RustDropLogoMark(size: Dp = 42.dp) {
     val palette = LocalRustDropPalette.current
-    val radius = size * 0.30f
+    val radius = size * 0.24f
     val shape = RoundedCornerShape(radius)
 
     Box(
@@ -78,39 +78,16 @@ fun RustDropLogoMark(size: Dp = 42.dp) {
             .shadow(
                 elevation = 12.dp,
                 shape = shape,
-                ambientColor = palette.accentStart.copy(alpha = 0.48f),
-                spotColor = palette.accentStart.copy(alpha = 0.55f)
+                ambientColor = palette.accentStart.copy(alpha = 0.42f),
+                spotColor = palette.accentStart.copy(alpha = 0.52f)
             )
-            .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(palette.accentStart, palette.accentEnd)
-                )
-            )
-            .drawWithContent {
-                drawContent()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.34f), Color.Transparent),
-                        startY = 0f,
-                        endY = this.size.height * 0.48f
-                    ),
-                    cornerRadius = CornerRadius(radius.toPx(), radius.toPx())
-                )
-            }
-            .border(
-                width = 0.9.dp,
-                brush = Brush.verticalGradient(
-                    colors = listOf(Color.White.copy(alpha = 0.48f), Color.White.copy(alpha = 0.08f))
-                ),
-                shape = shape
-            ),
+            .clip(shape),
         contentAlignment = Alignment.Center
     ) {
         Image(
-            painter = painterResource(id = R.drawable.ic_rustdrop_logo),
+            painter = painterResource(id = R.drawable.ic_rustdrop_brand),
             contentDescription = "RustDrop",
-            modifier = Modifier.size(size * 0.66f)
+            modifier = Modifier.size(size)
         )
     }
 }

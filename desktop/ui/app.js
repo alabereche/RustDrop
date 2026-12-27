@@ -263,13 +263,15 @@
     }
     if ($("update-status-text") && !pendingUpdateUrl) {
       const pfx = window.RD_I18N ? window.RD_I18N.t("cur_version_prefix") : "الإصدار الحالي";
-      $("update-status-text").textContent = `${pfx}: v1.5.3`;
+      $("update-status-text").textContent = `${pfx}: v1.5.4`;
     }
     if ($("diag-log-box") && (!cachedDiagLogs || cachedDiagLogs.length === 0)) {
       $("diag-log-box").dir = isEn ? "ltr" : "rtl";
       $("diag-log-box").textContent = window.RD_I18N ? window.RD_I18N.t("diag_empty") : "لا توجد أخطاء مسجّلة.";
     }
+    renderDownloads();
     renderTorrents();
+    if (typeof window.__rdRefreshClockLocale === "function") window.__rdRefreshClockLocale();
   }
 
   document.querySelectorAll("[data-lang-btn]").forEach((btn) => {
@@ -385,23 +387,30 @@
   async function refreshDesktopInfo() {
     try {
       const info = await invoke("get_desktop_info");
-      $("sidebar-engine-ver").textContent = info.engine_version;
-      $("setting-engine-ver").textContent = info.engine_version;
-      $("sidebar-config-label").textContent = `العملاء: ${info.config_label}`;
-      $("setting-config-label").textContent = info.config_label;
+      const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+      if ($("sidebar-engine-ver")) $("sidebar-engine-ver").textContent = info.engine_version;
+      if ($("setting-engine-ver")) $("setting-engine-ver").textContent = info.engine_version;
+      if ($("sidebar-config-label")) $("sidebar-config-label").textContent = `${isEn ? "Clients" : "العملاء"}: ${info.config_label}`;
+      if ($("setting-config-label")) $("setting-config-label").textContent = info.config_label;
       ffmpegAvailable = Boolean(info.ffmpeg_available);
       ffmpegManaged = Boolean(info.ffmpeg_managed);
       const ffDot = $("sidebar-ff-dot");
-      ffDot.className = `mini-dot ${ffmpegAvailable ? "ok" : "warn"}`;
-      $("sidebar-ff-label").textContent = ffmpegAvailable
-        ? "FFmpeg متصل وجاهز"
-        : "تثبيت FFmpeg (اضغط هنا)";
-      $("setting-ffmpeg-status").textContent = ffmpegAvailable
-        ? (ffmpegManaged ? "مثبّت داخل RustDrop" : "مثبّت على النظام")
-        : "غير مثبت";
-      $("ffmpeg-hint").hidden = ffmpegAvailable;
+      if (ffDot) ffDot.className = `mini-dot ${ffmpegAvailable ? "ok" : "warn"}`;
+      if ($("sidebar-ff-label")) {
+        $("sidebar-ff-label").textContent = ffmpegAvailable
+          ? (isEn ? "FFmpeg ready" : "FFmpeg متصل وجاهز")
+          : (isEn ? "Install FFmpeg" : "تثبيت FFmpeg (اضغط هنا)");
+      }
+      if ($("setting-ffmpeg-status")) {
+        $("setting-ffmpeg-status").textContent = ffmpegAvailable
+          ? (ffmpegManaged ? (isEn ? "Installed in RustDrop" : "مثبّت داخل RustDrop") : (isEn ? "System installed" : "مثبّت على النظام"))
+          : (isEn ? "Not installed" : "غير مثبت");
+      }
+      if ($("ffmpeg-hint")) $("ffmpeg-hint").hidden = ffmpegAvailable;
       if ($("btn-install-ffmpeg")) {
-        $("btn-install-ffmpeg").textContent = ffmpegAvailable ? "تغيير نسخة FFmpeg" : "تثبيت FFmpeg";
+        $("btn-install-ffmpeg").textContent = ffmpegAvailable
+          ? (isEn ? "Change FFmpeg" : "تغيير نسخة FFmpeg")
+          : (isEn ? "Install FFmpeg" : "تثبيت FFmpeg");
       }
       if ($("btn-remove-ffmpeg")) {
         $("btn-remove-ffmpeg").hidden = !ffmpegManaged;
@@ -934,9 +943,37 @@
     }
   }
 
+  function localizeTaskPhase(t) {
+    const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+    if (!isEn) return t.phase_label || t.status;
+    switch (t.status) {
+      case "completed": return "Completed";
+      case "downloading": return "Downloading";
+      case "processing": return t.phase === "muxing" ? "Muxing" : (t.phase === "converting" ? "Converting" : "Processing");
+      case "paused": return "Paused";
+      case "failed": return "Failed";
+      case "cancelled": return "Cancelled";
+      default: return t.phase_label || t.status;
+    }
+  }
+
+  function localizeFormatLabel(t) {
+    const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+    const raw = t.format_label || t.ext.toUpperCase();
+    if (!isEn) return raw;
+    return String(raw)
+      .replace("صوت مباشر", "Direct Audio")
+      .replace("جودة عالية", "HQ")
+      .replace("فيديو", "Video")
+      .replace("صوت", "Audio");
+  }
+
+  const EQ_BARS_HTML = '<span class="rd-eq" aria-hidden="true"><i></i><i></i><i></i></span>';
+
   function renderDownloads() {
     const list = filteredTasks();
     const empty = $("downloads-empty");
+    const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
     dlListEl.innerHTML = "";
     empty.hidden = list.length > 0;
     if (list.length === 0) return;
@@ -950,8 +987,8 @@
       const phaseCls = t.status === "completed" ? "ok" : (t.status === "failed" || t.status === "cancelled" ? "err" : (t.status === "processing" ? "work" : ""));
 
       const metaParts = [
-        `<span class="phase-badge ${phaseCls}">${escapeHtml(t.phase_label || t.status)}</span>`,
-        `<span>${escapeHtml(t.format_label || t.ext.toUpperCase())}</span>`,
+        `<span class="phase-badge ${phaseCls}">${escapeHtml(localizeTaskPhase(t))}</span>`,
+        `<span>${escapeHtml(localizeFormatLabel(t))}</span>`,
       ];
       if (t.total_bytes > 0) {
         metaParts.push(`<span dir="ltr">${escapeHtml(isActive ? `${fmtBytes(t.downloaded_bytes)} / ${fmtBytes(t.total_bytes)}` : fmtBytes(t.total_bytes))}</span>`);
@@ -960,7 +997,7 @@
         metaParts.push(`<span dir="ltr">${escapeHtml(fmtSpeed(t.speed_bps))}</span>`);
       }
       if (t.status === "downloading" && t.eta_seconds > 0) {
-        metaParts.push(`<span>متبقٍ ${escapeHtml(fmtEta(t.eta_seconds))}</span>`);
+        metaParts.push(`<span>${isEn ? "ETA" : "متبقٍ"} ${escapeHtml(fmtEta(t.eta_seconds))}</span>`);
       }
       if (isActive) {
         metaParts.push(`<span dir="ltr">${pct}%</span>`);
@@ -968,30 +1005,35 @@
 
       const progressHtml = isActive
         ? (t.status === "processing" || (t.total_bytes === 0 && t.progress <= 0.01)
-            ? `<progress class="dl-progress" aria-label="تقدّم ${escapeAttr(t.title)}"></progress>`
-            : `<progress class="dl-progress" max="100" value="${pct}" aria-label="تقدّم ${escapeAttr(t.title)}"></progress>`)
+            ? `<progress class="dl-progress" aria-label="${escapeAttr(t.title)}"></progress>`
+            : `<progress class="dl-progress" max="100" value="${pct}" aria-label="${escapeAttr(t.title)}"></progress>`)
         : "";
 
       const noteHtml = t.note ? `<div class="dl-note">${escapeHtml(t.note)}</div>` : "";
       const errHtml = t.error ? `<div class="dl-err">${escapeHtml(t.error)}</div>` : "";
 
+      const isThisTrack = playingTaskId === t.task_id;
+      const isThisPlaying = isThisTrack && !mpAudio.paused;
+
       const actions = [];
       if (t.status === "downloading") {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">${ICONS.pause}</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="cancel" title="إلغاء" aria-label="إلغاء">${ICONS.close}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="pause" title="${isEn ? "Pause" : "إيقاف مؤقت"}" aria-label="${isEn ? "Pause" : "إيقاف مؤقت"}">${ICONS.pause}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="cancel" title="${isEn ? "Cancel" : "إلغاء"}" aria-label="${isEn ? "Cancel" : "إلغاء"}">${ICONS.close}</button>`);
       } else if (t.status === "paused" || t.status === "failed") {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="resume" title="استئناف" aria-label="استئناف">${ICONS.play}</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="حذف من القائمة" aria-label="حذف">${ICONS.trash}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="resume" title="${isEn ? "Resume" : "استئناف"}" aria-label="${isEn ? "Resume" : "استئناف"}">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="${isEn ? "Remove" : "حذف من القائمة"}" aria-label="${isEn ? "Remove" : "حذف"}">${ICONS.trash}</button>`);
       } else if (t.status === "completed") {
         if (t.output_path && isAudioFile(t.output_path, t.ext)) {
-          actions.push(`<button type="button" class="icon-btn-sm" data-act="play" title="تشغيل في المشغل المصغّر" aria-label="تشغيل الصوت">${ICONS.music}</button>`);
+          const mCls = isThisPlaying ? " is-playing" : (isThisTrack ? " is-paused-track" : "");
+          const mIcon = isThisPlaying ? EQ_BARS_HTML : ICONS.music;
+          actions.push(`<button type="button" class="icon-btn-sm${mCls}" data-act="play" title="${isThisPlaying ? (isEn ? "Pause mini player" : "إيقاف مؤقت") : (isEn ? "Play in mini player" : "تشغيل في المشغل المصغّر")}" aria-label="${isEn ? "Play audio" : "تشغيل الصوت"}">${mIcon}</button>`);
         }
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="convert" title="تحويل الصيغة (دائرة ذكية)" aria-label="تحويل الصيغة">${ICONS.swap}</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="تشغيل الملف" aria-label="فتح الملف">${ICONS.play}</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="عرض في المجلد" aria-label="عرض في المجلد">${ICONS.folder}</button>`);
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة من السجل" aria-label="إزالة">${ICONS.close}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="convert" title="${isEn ? "Convert format" : "تحويل الصيغة (دائرة ذكية)"}" aria-label="${isEn ? "Convert" : "تحويل الصيغة"}">${ICONS.swap}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="open" title="${isEn ? "Open file" : "تشغيل الملف"}" aria-label="${isEn ? "Open file" : "فتح الملف"}">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="folder" title="${isEn ? "Show in folder" : "عرض في المجلد"}" aria-label="${isEn ? "Open folder" : "عرض في المجلد"}">${ICONS.folder}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="${isEn ? "Remove from list" : "إزالة من السجل"}" aria-label="${isEn ? "Remove" : "إزالة"}">${ICONS.close}</button>`);
       } else {
-        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="إزالة" aria-label="إزالة">${ICONS.close}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-act="remove" title="${isEn ? "Remove" : "إزالة"}" aria-label="${isEn ? "Remove" : "إزالة"}">${ICONS.close}</button>`);
       }
 
       card.innerHTML = `
@@ -1016,11 +1058,36 @@
             if (act === "pause") await invoke("pause_task", { taskId: t.task_id });
             else if (act === "cancel") await invoke("cancel_task", { taskId: t.task_id });
             else if (act === "resume") await invoke("resume_task", { taskId: t.task_id });
-            else if (act === "remove") await invoke("remove_task", { taskId: t.task_id });
-            else if (act === "play") playInMiniPlayer(t);
-            else if (act === "convert" && t.output_path) await openWheelModal(t.output_path);
-            else if (act === "open" && t.output_path) await invoke("open_file", { path: t.output_path });
-            else if (act === "folder") await invoke("open_folder", { path: t.output_path || settings.download_dir });
+            else if (act === "remove") {
+              if (playingTaskId === t.task_id) $("mp-close").click();
+              await invoke("remove_task", { taskId: t.task_id });
+            } else if (act === "play") {
+              if (playingTaskId === t.task_id && !mpEl.hidden) {
+                if (mpAudio.paused) mpAudio.play().catch(() => {});
+                else mpAudio.pause();
+              } else {
+                playInMiniPlayer(t);
+              }
+              return;
+            } else if (act === "convert" && t.output_path) {
+              await openWheelModal(t.output_path);
+              return;
+            } else if (act === "open" && t.output_path) {
+              await invoke("open_file", { path: t.output_path });
+              btn.classList.add("is-flash-ok");
+              const prev = btn.innerHTML;
+              btn.innerHTML = ICONS.check;
+              setTimeout(() => {
+                btn.classList.remove("is-flash-ok");
+                if (btn.isConnected) btn.innerHTML = prev;
+              }, 850);
+              return;
+            } else if (act === "folder") {
+              await invoke("open_folder", { path: t.output_path || settings.download_dir });
+              btn.classList.add("is-flash-blue");
+              setTimeout(() => btn.classList.remove("is-flash-blue"), 650);
+              return;
+            }
             await pollTasks();
           } catch (e) {
             toast(String(e), "err");
@@ -1052,22 +1119,41 @@
     mpAudio.src = convertFileSrc(task.output_path);
     mpEl.hidden = false;
     document.body.classList.add("has-mini-player");
-    syncPlayerIcons();
-    mpAudio.play().catch((e) => toast(`تعذّر تشغيل الصوت: ${e}`, "err"));
+    // Optimistically show Pause while starting playback, then sync definitively on events
+    syncPlayerIcons(true);
+    mpAudio.play()
+      .then(() => syncPlayerIcons())
+      .catch((e) => {
+        syncPlayerIcons(false);
+        toast(`تعذّر تشغيل الصوت: ${e}`, "err");
+      });
   }
 
-  function syncPlayerIcons() {
-    const paused = mpAudio.paused;
-    $("mp-icon-play").hidden = !paused;
-    $("mp-icon-pause").hidden = paused;
+  function syncPlayerIcons(forcePlaying) {
+    const playing = typeof forcePlaying === "boolean" ? forcePlaying : !mpAudio.paused;
+    const playSvg = $("mp-icon-play");
+    const pauseSvg = $("mp-icon-pause");
+    if (playSvg) {
+      playSvg.hidden = playing;
+      playSvg.style.display = playing ? "none" : "block";
+    }
+    if (pauseSvg) {
+      pauseSvg.hidden = !playing;
+      pauseSvg.style.display = playing ? "block" : "none";
+    }
+    const thumb = $("mp-thumb");
+    if (thumb) thumb.classList.toggle("spinning", playing && !mpEl.hidden);
+    renderDownloads();
   }
 
   mpPlayBtn.addEventListener("click", () => {
-    if (mpAudio.paused) mpAudio.play().catch(() => {});
+    if (mpAudio.paused) mpAudio.play().then(() => syncPlayerIcons()).catch(() => {});
     else mpAudio.pause();
   });
-  mpAudio.addEventListener("play", syncPlayerIcons);
-  mpAudio.addEventListener("pause", syncPlayerIcons);
+  mpAudio.addEventListener("play", () => syncPlayerIcons(true));
+  mpAudio.addEventListener("playing", () => syncPlayerIcons(true));
+  mpAudio.addEventListener("pause", () => syncPlayerIcons(false));
+  mpAudio.addEventListener("ended", () => syncPlayerIcons(false));
   mpAudio.addEventListener("timeupdate", () => {
     if (Number.isFinite(mpAudio.duration) && mpAudio.duration > 0) {
       mpSeek.value = String((mpAudio.currentTime / mpAudio.duration) * 100);
@@ -1087,6 +1173,7 @@
     mpEl.hidden = true;
     document.body.classList.remove("has-mini-player");
     playingTaskId = null;
+    syncPlayerIcons(false);
   });
 
   // ===== Smart Radial Format Wheel (Shared Helper for Converter Tab & Modal) =====
@@ -1652,6 +1739,10 @@
           const act = btn.dataset.trAct;
           try {
             if (act === "open-file" && tr.primary_file_path) {
+              btn.classList.add("is-flash-ok");
+              const oldHtml = btn.innerHTML;
+              btn.innerHTML = ICONS.check;
+              setTimeout(() => { btn.classList.remove("is-flash-ok"); btn.innerHTML = oldHtml; }, 900);
               await invoke("open_file", { path: tr.primary_file_path });
             } else if (act === "pause") {
               await invoke("torrent_pause", { id: tr.id });
@@ -1668,11 +1759,13 @@
             } else if (act === "files") {
               openTorrentEditDialog(tr);
             } else if (act === "folder") {
+              btn.classList.add("is-flash-blue");
+              setTimeout(() => btn.classList.remove("is-flash-blue"), 850);
               await invoke("open_folder", { path: tr.primary_file_path || tr.output_folder || settings.download_dir });
             } else if (act === "delete") {
               openTorrentDeleteDialog(tr);
             }
-            await pollTorrents();
+            if (act !== "open-file" && act !== "folder") await pollTorrents();
           } catch (e) {
             toast(String(e), "err");
           }
@@ -2301,5 +2394,116 @@
     setTimeout(() => btn.classList.remove("rd-pop"), 340);
   }, { passive: true });
 
+  // ===== Luxury 3D Neumorphic Gold Analog Clock (Live PC Time) =====
+  function initNeoClock() {
+    const shell = $("neo-clock");
+    const ticksGroup = $("clk-ticks");
+    const hourHand = $("clk-hour");
+    const minHand = $("clk-min");
+    const secHand = $("clk-sec");
+    const dayEl = $("clk-day");
+    const wdEl = $("clk-weekday");
+    const digEl = $("clk-digital");
+    if (!shell || !ticksGroup || !hourHand || !minHand || !secHand) return;
+
+    const NS = "http://www.w3.org/2000/svg";
+    const mk = (tag, attrs) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      return el;
+    };
+
+    // Build 60 precision watch ticks + 3D beveled gold cardinal indices
+    ticksGroup.innerHTML = "";
+    for (let i = 0; i < 60; i++) {
+      const ang = i * 6;
+      const g = mk("g", { transform: `rotate(${ang} 110 110)` });
+      if (i === 0) {
+        // Double 12 o'clock Swiss baton
+        g.appendChild(mk("rect", { class: "clk-tick-cardinal", x: 105.6, y: 18, width: 3.4, height: 15, rx: 1.5 }));
+        g.appendChild(mk("rect", { class: "clk-tick-cardinal", x: 111.0, y: 18, width: 3.4, height: 15, rx: 1.5 }));
+      } else if (i % 15 === 0) {
+        // Skip 3 o'clock baton slightly shorter to frame the date window gracefully
+        if (i === 15) {
+          g.appendChild(mk("rect", { class: "clk-tick-cardinal", x: 108, y: 18, width: 4, height: 7.5, rx: 1.6 }));
+        } else {
+          g.appendChild(mk("rect", { class: "clk-tick-cardinal", x: 107.6, y: 18, width: 4.8, height: 14.5, rx: 1.8 }));
+        }
+      } else if (i % 5 === 0) {
+        g.appendChild(mk("line", { class: "clk-tick-hour", x1: 110, y1: 19, x2: 110, y2: 29 }));
+      } else {
+        g.appendChild(mk("line", { class: "clk-tick-minor", x1: 110, y1: 19.5, x2: 110, y2: 23.5 }));
+      }
+      ticksGroup.appendChild(g);
+    }
+
+    const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const WEEKDAYS_EN = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    const WEEKDAYS_AR = ["أحد", "إثن", "ثلا", "أرب", "خمي", "جمع", "سبت"];
+    let lastSecKey = -1;
+
+    function tick() {
+      const now = new Date();
+      const ms = now.getMilliseconds();
+      const s = now.getSeconds();
+      const m = now.getMinutes();
+      const h = now.getHours();
+
+      const sSmooth = reducedMotion ? s : s + ms / 1000;
+      const mSmooth = m + sSmooth / 60;
+      const hSmooth = (h % 12) + mSmooth / 60;
+
+      secHand.setAttribute("transform", `rotate(${(sSmooth * 6).toFixed(2)} 110 110)`);
+      minHand.setAttribute("transform", `rotate(${(mSmooth * 6).toFixed(2)} 110 110)`);
+      hourHand.setAttribute("transform", `rotate(${(hSmooth * 30).toFixed(2)} 110 110)`);
+
+      const secKey = h * 3600 + m * 60 + s;
+      if (secKey !== lastSecKey) {
+        lastSecKey = secKey;
+        const hh = String(h).padStart(2, "0");
+        const mm = String(m).padStart(2, "0");
+        const ss = String(s).padStart(2, "0");
+        if (digEl) digEl.textContent = `${hh}:${mm}`;
+        if (dayEl) dayEl.textContent = String(now.getDate());
+        const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+        if (wdEl) wdEl.textContent = (isEn ? WEEKDAYS_EN : WEEKDAYS_AR)[now.getDay()];
+        shell.title = `${hh}:${mm}:${ss} • ${now.toLocaleDateString()}`;
+      }
+    }
+
+    window.__rdRefreshClockLocale = () => {
+      lastSecKey = -1;
+      tick();
+    };
+
+    tick();
+    if (reducedMotion) {
+      setInterval(tick, 1000);
+    } else {
+      const loop = () => {
+        if (!document.hidden) tick();
+        requestAnimationFrame(loop);
+      };
+      requestAnimationFrame(loop);
+    }
+
+    // Subtle 3D interactive tilt on hover
+    const bezel = shell.querySelector(".neo-clock-bezel");
+    if (bezel && !reducedMotion) {
+      shell.addEventListener("pointermove", (e) => {
+        const r = bezel.getBoundingClientRect();
+        const nx = ((e.clientX - r.left) / r.width) * 2 - 1;
+        const ny = ((e.clientY - r.top) / r.height) * 2 - 1;
+        bezel.style.setProperty("--clk-ry", `${(nx * 10).toFixed(2)}deg`);
+        bezel.style.setProperty("--clk-rx", `${(-ny * 10).toFixed(2)}deg`);
+      });
+      shell.addEventListener("pointerleave", () => {
+        bezel.style.setProperty("--clk-ry", "0deg");
+        bezel.style.setProperty("--clk-rx", "0deg");
+      });
+    }
+  }
+
+  initNeoClock();
   init();
 })();
