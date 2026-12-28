@@ -2,7 +2,7 @@
 name = "rustdrop-desktop"
 version = "1.5.6"
 edition = "2021"
-description = "RustDrop Desktop — Apple Liquid Glass Downloader, BitTorrent & Smart Format Converter powered by pure Rust"
+description = "RustDrop Desktop — Media Downloader, BitTorrent Client & Format Converter powered by Rust"
 
 [lib]
 name = "rustdrop_desktop_lib"

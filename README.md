@@ -12,8 +12,8 @@ Latest release: [**v1.5.6 (First Stable Release)**](https://github.com/alaberech
 
 | Platform | Version | Artifact | Size |
 | --- | --- | --- | --- |
-| Windows x64 (NSIS installer) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-setup.exe](releases/RustDrop-v1.5.6-windows-x64-setup.exe) | 5.88 MiB (6,165,556 bytes) |
-| Windows x64 (portable ZIP) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-portable.zip](releases/RustDrop-v1.5.6-windows-x64-portable.zip) | 7.73 MiB (8,106,131 bytes) |
+| Windows x64 (NSIS installer) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-setup.exe](releases/RustDrop-v1.5.6-windows-x64-setup.exe) | 5.88 MiB (6,162,803 bytes) |
+| Windows x64 (portable ZIP) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-portable.zip](releases/RustDrop-v1.5.6-windows-x64-portable.zip) | 7.73 MiB (8,105,976 bytes) |
 | Android `arm64-v8a` (signed APK v2) | `1.5.1` | [RustDrop-v1.5.1-arm64-v8a.apk](releases/RustDrop-v1.5.1-arm64-v8a.apk) | 12.32 MiB (12,919,338 bytes) |
 
 The portable archive contains `RustDrop.exe` and `WebView2Loader.dll`. Update metadata is read from [`version.json`](version.json).

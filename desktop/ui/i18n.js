@@ -17,8 +17,8 @@
       clients_prefix: "العملاء",
 
       // Home
-      home_title: "حمّل أي فيديو أو صوت بدقة فائقة",
-      home_subtitle: "واجهة زجاجية فائقة النقاء تعمل بمحرّك Rust نقي مع دعم 4K و MP3 320 مع الغلاف و OGG و WAV والترجمة وقص المقاطع.",
+      home_title: "تحميل الفيديو والصوت والتورنت بسرعة عالية",
+      home_subtitle: "محرك Rust نقي يدعم فيديو 4K، وملفات MP3 بسرعة 320 kbps مع الغلاف، وOGG وWAV، والترجمة، وقص المقاطع، وتحميل التورنت.",
       clip_detected: "تم رصد رابط جديد في الحافظة",
       clip_analyze: "تحليل الآن",
       url_placeholder: "https://youtube.com/watch?v=...  أو  TikTok / Facebook / Instagram / X",
@@ -89,7 +89,7 @@
 
       // Settings -> General
       sec_appearance: "المظهر واللغة",
-      set_theme_label: "المظهر (Liquid Glass)",
+      set_theme_label: "المظهر",
       set_theme_desc: "يتبع النظام افتراضياً أو يمكنك تثبيت الوضع الداكن أو الفاتح.",
       theme_system: "النظام",
       theme_dark: "داكن",
@@ -205,8 +205,8 @@
       clients_prefix: "Clients",
 
       // Home
-      home_title: "Download any video or audio in ultra quality",
-      home_subtitle: "Apple Liquid Glass UI powered by a pure Rust engine with 4K, MP3 320 with cover art, OGG, WAV, subtitles, and clipping.",
+      home_title: "Fast media & torrent downloads",
+      home_subtitle: "Built on a pure Rust engine with 4K video, 320 kbps MP3 with cover art, OGG, WAV, subtitles, clipping, and BitTorrent.",
       clip_detected: "New link detected in clipboard",
       clip_analyze: "Analyze Now",
       url_placeholder: "https://youtube.com/watch?v=...  or  TikTok / Facebook / Instagram / X",
@@ -277,7 +277,7 @@
 
       // Settings -> General
       sec_appearance: "Appearance & Language",
-      set_theme_label: "Theme (Liquid Glass)",
+      set_theme_label: "Appearance",
       set_theme_desc: "Follows your system by default, or lock Dark / Light mode.",
       theme_system: "System",
       theme_dark: "Dark",
