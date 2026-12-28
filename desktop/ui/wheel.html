@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -11,15 +11,20 @@
       if (saved === "light" || saved === "dark") {
         document.querySelector('meta[name="color-scheme"]').content = saved;
       }
+      const savedLang = localStorage.getItem("rd_lang");
+      if (savedLang === "ar") {
+        document.documentElement.lang = "ar";
+        document.documentElement.dir = "rtl";
+      }
     } catch (_) {}
   </script>
   <link rel="stylesheet" href="wheel.css" />
 </head>
 <body>
-  <main class="wheel-stage" id="wheel-stage" aria-label="محوّل الصيغ الدائري RustDrop">
+  <main class="wheel-stage" id="wheel-stage" aria-label="RustDrop Format Wheel">
     <div class="wheel-wrap" id="wheel-wrap">
       <div class="wheel-glass-ring" aria-hidden="true"></div>
-      <svg id="wheel-svg" class="wheel-svg" viewBox="-200 -200 400 400" role="group" aria-label="اختيار الصيغة المستهدفة">
+      <svg id="wheel-svg" class="wheel-svg" viewBox="-200 -200 400 400" role="group" aria-label="Choose target format">
         <defs>
           <linearGradient id="rdCoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
             <stop offset="0%" stop-color="#FF3B5C" />
@@ -43,7 +48,7 @@
       </svg>
 
       <!-- Center Liquid Glass Core Pill -->
-      <button type="button" class="wheel-center" id="wheel-center" title="إغلاق (Esc)">
+      <button type="button" class="wheel-center" id="wheel-center" title="Close (Esc)">
         <span class="center-badge" id="center-badge">...</span>
         <span class="center-sub" id="center-sub">RustDrop</span>
       </button>
@@ -52,7 +57,7 @@
       <div class="file-tag" id="file-tag" dir="ltr">…</div>
 
       <!-- Subtle close button -->
-      <button type="button" class="wheel-close" id="wheel-close" aria-label="إغلاق">
+      <button type="button" class="wheel-close" id="wheel-close" aria-label="Close">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
       </button>
     </div>

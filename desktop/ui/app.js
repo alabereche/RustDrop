@@ -4,7 +4,7 @@
   const hasTauri = Boolean(window.__TAURI__ && window.__TAURI__.core);
   const invoke = hasTauri
     ? window.__TAURI__.core.invoke
-    : async () => { throw new Error("التطبيق يعمل خارج بيئة Tauri"); };
+    : async () => { throw new Error(tr("App is running outside Tauri", "التطبيق يعمل خارج بيئة Tauri")); };
   const convertFileSrc = hasTauri && window.__TAURI__.core.convertFileSrc
     ? window.__TAURI__.core.convertFileSrc
     : (p) => p;
@@ -57,6 +57,8 @@
 
   // ===== DOM Helpers =====
   const $ = (id) => document.getElementById(id);
+  const isEnLang = () => !window.RD_I18N || window.RD_I18N.getLang() !== "ar";
+  const tr = (en, ar) => (isEnLang() ? en : ar);
 
   function fmtBytes(bytes) {
     if (!bytes || bytes <= 0) return "—";
@@ -87,19 +89,19 @@
 
   function fmtEta(sec) {
     if (!sec || sec <= 0) return "";
-    if (sec < 60) return `${sec}ث`;
+    if (sec < 60) return tr(`${sec}s`, `${sec}ث`);
     const m = Math.floor(sec / 60);
     const r = sec % 60;
-    if (m < 60) return `${m}د ${r}ث`;
+    if (m < 60) return tr(`${m}m ${r}s`, `${m}د ${r}ث`);
     const h = Math.floor(m / 60);
-    return `${h}س ${m % 60}د`;
+    return tr(`${h}h ${m % 60}m`, `${h}س ${m % 60}د`);
   }
 
   function fmtViews(n) {
     if (!n || n <= 0) return "";
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M مشاهدة`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K مشاهدة`;
-    return `${n} مشاهدة`;
+    if (n >= 1_000_000) return tr(`${(n / 1_000_000).toFixed(1)}M views`, `${(n / 1_000_000).toFixed(1)}M مشاهدة`);
+    if (n >= 1_000) return tr(`${(n / 1_000).toFixed(1)}K views`, `${(n / 1_000).toFixed(1)}K مشاهدة`);
+    return tr(`${n} views`, `${n} مشاهدة`);
   }
 
   function toast(msg, kind = "info") {
@@ -194,7 +196,7 @@
     if (sysBtn) {
       sysBtn.textContent = isEn
         ? (sysDarkMq.matches ? "System (Dark)" : "System (Light)")
-        : (sysDarkMq.matches ? "النظام (داكن)" : "النظام (فاتح)");
+        : (sysDarkMq.matches ? tr("System (Dark)", "النظام (داكن)") : tr("System (Light)", "النظام (فاتح)"));
     }
   }
 
@@ -263,7 +265,7 @@
     }
     if ($("update-status-text") && !pendingUpdateUrl) {
       const pfx = window.RD_I18N ? window.RD_I18N.t("cur_version_prefix") : "الإصدار الحالي";
-      $("update-status-text").textContent = `${pfx}: v1.5.5`;
+      $("update-status-text").textContent = `${pfx}: v1.5.6`;
     }
     if ($("diag-log-box") && (!cachedDiagLogs || cachedDiagLogs.length === 0)) {
       $("diag-log-box").dir = isEn ? "ltr" : "rtl";
@@ -338,19 +340,19 @@
   $("btn-pick-dir").addEventListener("click", async () => {
     try {
       if (!tauriDialog || !tauriDialog.open) {
-        toast("منتقي المجلدات غير متاح", "err");
+        toast(tr("Folder picker unavailable", "منتقي المجلدات غير متاح"), "err");
         return;
       }
       const picked = await tauriDialog.open({
         directory: true,
         multiple: false,
         defaultPath: settings.download_dir || undefined,
-        title: "اختر مجلد حفظ تحميلات RustDrop",
+        title: tr("Choose RustDrop download folder", "اختر مجلد حفظ تحميلات RustDrop"),
       });
       if (typeof picked === "string" && picked.trim()) {
         settings.download_dir = picked;
         await saveSettingsQuiet();
-        toast("تم تحديث مجلد الحفظ", "ok");
+        toast(tr("Download folder updated", "تم تحديث مجلد الحفظ"), "ok");
       }
     } catch (e) {
       toast(String(e), "err");
@@ -364,22 +366,22 @@
   $("btn-refresh-config").addEventListener("click", async () => {
     const btn = $("btn-refresh-config");
     btn.disabled = true;
-    btn.textContent = "جاري التحديث...";
+    btn.textContent = tr("Updating...", "جاري التحديث...");
     try {
       const msg = await invoke("refresh_clients_config");
       toast(msg, "ok");
       await refreshDesktopInfo();
     } catch (e) {
-      toast(`تعذّر التحديث: ${e}`, "err");
+      toast(tr(`Update failed: ${e}`, `تعذّر التحديث: ${e}`), "err");
     } finally {
       btn.disabled = false;
-      btn.textContent = "تحديث العملاء الآن";
+      btn.textContent = tr("Refresh Clients", "تحديث العملاء الآن");
     }
   });
 
   $("btn-recheck-ffmpeg").addEventListener("click", async () => {
     await refreshDesktopInfo();
-    toast(ffmpegAvailable ? "FFmpeg جاهز للدمج والقص" : "FFmpeg غير مثبت بعد", ffmpegAvailable ? "ok" : "info");
+    toast(ffmpegAvailable ? tr("FFmpeg is ready for muxing and trimming", "FFmpeg جاهز للدمج والقص") : tr("FFmpeg is not installed yet", "FFmpeg غير مثبت بعد"), ffmpegAvailable ? "ok" : "info");
   });
 
   let ffmpegManaged = false;
@@ -449,10 +451,10 @@
         homeErr.hidden = true;
         if (looksLikeMediaUrl(text)) analyzeUrl(text.trim());
       } else {
-        toast("الحافظة فارغة", "info");
+        toast(tr("Clipboard is empty", "الحافظة فارغة"), "info");
       }
     } catch (_) {
-      toast("اضغط Ctrl+V للصق الرابط داخل الحقل", "info");
+      toast(tr("Press Ctrl+V to paste the link", "اضغط Ctrl+V للصق الرابط داخل الحقل"), "info");
       urlInput.focus();
     }
   });
@@ -510,7 +512,7 @@
     btn.disabled = loading;
     btn.querySelector(".btn-spinner").hidden = !loading;
     btn.querySelector(".btn-icon").hidden = loading;
-    $("btn-analyze-label").textContent = loading ? "جاري التحليل..." : "تحليل الرابط";
+    $("btn-analyze-label").textContent = loading ? tr("Analyzing...", "جاري التحليل...") : tr("Analyze Link", "تحليل الرابط");
   }
 
   $("resolve-form").addEventListener("submit", (e) => {
@@ -521,7 +523,7 @@
   async function analyzeUrl(rawUrl) {
     homeErr.hidden = true;
     if (!rawUrl) {
-      homeErr.textContent = "يرجى إدخال رابط فيديو أو قائمة تشغيل أو رابط magnet أولاً.";
+      homeErr.textContent = tr("Enter a video URL, playlist URL, or magnet link first.", "يرجى إدخال رابط فيديو أو قائمة تشغيل أو رابط magnet أولاً.");
       homeErr.hidden = false;
       urlInput.focus();
       return;
@@ -542,7 +544,7 @@
       });
       const res = JSON.parse(rawJson);
       if (!res.ok || !res.data) {
-        homeErr.textContent = res.error || "تعذّر تحليل الرابط، تأكد من صحته واتصالك بالإنترنت.";
+        homeErr.textContent = res.error || tr("Could not analyze link. Check the URL and your connection.", "تعذّر تحليل الرابط، تأكد من صحته واتصالك بالإنترنت.");
         homeErr.hidden = false;
         return;
       }
@@ -569,9 +571,9 @@
     selectedFormatId = null;
 
     $("qd-thumb").src = video.thumbnail_url || video.best_thumbnail_url || "logo.png";
-    $("qd-duration").textContent = video.is_live ? "مباشر" : fmtDuration(video.duration_seconds);
+    $("qd-duration").textContent = video.is_live ? tr("LIVE", "مباشر") : fmtDuration(video.duration_seconds);
     $("qd-platform").textContent = video.platform || "YouTube";
-    $("qd-video-title").textContent = video.title || "فيديو بدون عنوان";
+    $("qd-video-title").textContent = video.title || tr("Untitled video", "فيديو بدون عنوان");
     $("qd-author").textContent = video.author || "";
     $("qd-client-badge").textContent = video.client_used || "DIRECT";
 
@@ -589,7 +591,7 @@
       video.captions.forEach((c, idx) => {
         const opt = document.createElement("option");
         opt.value = String(idx);
-        opt.textContent = `${c.name}${c.is_auto ? " (تلقائي)" : ""}`;
+        opt.textContent = `${c.name}${c.is_auto ? tr(" (Auto)", " (تلقائي)") : ""}`;
         sel.appendChild(opt);
       });
     }
@@ -614,7 +616,7 @@
 
     grid.innerHTML = "";
     if (list.length === 0) {
-      grid.innerHTML = `<div class="qd-note">لا توجد صيغ متاحة في هذا الوضع.</div>`;
+      grid.innerHTML = `<div class="qd-note">${tr("No formats available in this mode.", "لا توجد صيغ متاحة في هذا الوضع.")}</div>`;
       selectedFormatId = null;
       $("qd-mux-note").textContent = "";
       return;
@@ -632,7 +634,7 @@
       const card = document.createElement("button");
       card.type = "button";
       card.className = `fmt-card${fmt.id === selectedFormatId ? " selected" : ""}`;
-      const sizeStr = fmt.total_size > 0 ? fmtBytes(fmt.total_size) : (fmt.transcode_to ? "تحويل تلقائي" : "—");
+      const sizeStr = fmt.total_size > 0 ? fmtBytes(fmt.total_size) : (fmt.transcode_to ? tr("Auto convert", "تحويل تلقائي") : "—");
       card.innerHTML = `
         <div class="fmt-info">
           <strong>${escapeHtml(fmt.label)}</strong>
@@ -650,14 +652,14 @@
     const activeFmt = list.find((f) => f.id === selectedFormatId);
     if (activeFmt && activeFmt.needs_muxing) {
       $("qd-mux-note").textContent = ffmpegAvailable
-        ? "سيتم دمج الفيديو والصوت تلقائياً عبر FFmpeg بدون فقد جودة."
-        : "ملاحظة: FFmpeg غير مثبت — سيُحفظ الفيديو والصوت منفصلين حتى تثبته.";
+        ? tr("Video and audio will be muxed losslessly via FFmpeg.", "سيتم دمج الفيديو والصوت تلقائياً عبر FFmpeg بدون فقد جودة.")
+        : tr("Note: FFmpeg is not installed — video and audio will be saved separately.", "ملاحظة: FFmpeg غير مثبت — سيُحفظ الفيديو والصوت منفصلين حتى تثبته.");
     } else if (activeFmt && activeFmt.transcode_to === "mp3") {
-      $("qd-mux-note").textContent = "تحويل MP3 نقي عبر Rust LAME مع دمج صورة الغلاف ووسوم ID3.";
+      $("qd-mux-note").textContent = tr("Pure Rust LAME MP3 encoding with ID3 tags and embedded cover art.", "تحويل MP3 نقي عبر Rust LAME مع دمج صورة الغلاف ووسوم ID3.");
     } else if (activeFmt && activeFmt.transcode_to === "ogg") {
-      $("qd-mux-note").textContent = "إعادة تغليف OGG Opus بدون أي فقد في الجودة.";
+      $("qd-mux-note").textContent = tr("Lossless OGG Opus remuxing.", "إعادة تغليف OGG Opus بدون أي فقد في الجودة.");
     } else {
-      $("qd-mux-note").textContent = "جاهز للتحميل السريع المباشر.";
+      $("qd-mux-note").textContent = tr("Ready for direct parallel download.", "جاهز للتحميل السريع المباشر.");
     }
   }
 
@@ -686,10 +688,10 @@
   $("btn-tool-thumb").addEventListener("click", async () => {
     if (!currentVideo) return;
     const url = currentVideo.best_thumbnail_url || currentVideo.thumbnail_url;
-    if (!url) return toast("لا توجد صورة غلاف", "err");
+    if (!url) return toast(tr("No thumbnail available", "لا توجد صورة غلاف"), "err");
     try {
       const path = await invoke("download_thumbnail", { url, title: currentVideo.title || "cover" });
-      toast(`تم حفظ الغلاف: ${path.split(/[\\/]/).pop()}`, "ok");
+      toast(tr(`Cover saved: ${path.split(/[\\/]/).pop()}`, `تم حفظ الغلاف: ${path.split(/[\\/]/).pop()}`), "ok");
     } catch (e) {
       toast(String(e), "err");
     }
@@ -707,7 +709,7 @@
         title: currentVideo.title || "caption",
         lang: track.language_code || "ar",
       });
-      toast(`تم حفظ الترجمة: ${path.split(/[\\/]/).pop()}`, "ok");
+      toast(tr(`Subtitles saved: ${path.split(/[\\/]/).pop()}`, `تم حفظ الترجمة: ${path.split(/[\\/]/).pop()}`), "ok");
     } catch (e) {
       toast(String(e), "err");
     }
@@ -717,7 +719,7 @@
     if (!currentVideo) return;
     const list = currentMode === "video" ? currentVideo.video_formats : currentVideo.audio_formats;
     const fmt = (list || []).find((f) => f.id === selectedFormatId);
-    if (!fmt) return toast("اختر صيغة أولاً", "err");
+    if (!fmt) return toast(tr("Select a format first", "اختر صيغة أولاً"), "err");
 
     try {
       await invoke("start_download", {
@@ -735,7 +737,7 @@
         },
       });
       qualityDialog.close();
-      toast("بدأ التحميل!", "ok");
+      toast(tr("Download started", "بدأ التحميل!"), "ok");
       switchView("downloads");
       await pollTasks();
     } catch (e) {
@@ -751,8 +753,8 @@
     currentPlaylist = pl;
     plMode = "video";
     plSelected = new Set((pl.items || []).map((i) => i.video_id));
-    $("pl-title").textContent = pl.title || "قائمة التشغيل";
-    $("pl-subtitle").textContent = `${pl.author || ""} • ${pl.item_count || pl.items.length} مقطع`;
+    $("pl-title").textContent = pl.title || tr("Playlist", "قائمة التشغيل");
+    $("pl-subtitle").textContent = `${pl.author || ""} • ${pl.item_count || pl.items.length} ${tr("items", "مقطع")}`;
     $("pl-mode-video").classList.add("active");
     $("pl-mode-audio").classList.remove("active");
     renderPlaylistItems();
@@ -786,7 +788,7 @@
   }
 
   function updatePlCount() {
-    $("pl-count-note").textContent = `تم تحديد ${plSelected.size} عناصر`;
+    $("pl-count-note").textContent = tr(`${plSelected.size} items selected`, `تم تحديد ${plSelected.size} عناصر`);
     $("btn-pl-download").disabled = plSelected.size === 0;
   }
 
@@ -813,7 +815,7 @@
     const picked = (currentPlaylist.items || []).filter((i) => plSelected.has(i.video_id));
     plDialog.close();
     switchView("downloads");
-    toast(`جاري إضافة ${picked.length} عناصر للتحميل...`, "info");
+    toast(tr(`Queueing ${picked.length} items...`, `جاري إضافة ${picked.length} عناصر للتحميل...`), "info");
 
     for (const item of picked) {
       try {
@@ -878,7 +880,7 @@
   $("btn-clear-completed").addEventListener("click", async () => {
     await invoke("clear_completed_tasks").catch(() => {});
     await pollTasks();
-    toast("تم مسح العناصر المكتملة", "ok");
+    toast(tr("Completed items cleared", "تم مسح العناصر المكتملة"), "ok");
   });
 
   // ===== Polling & Rendering Downloads =====
@@ -1125,7 +1127,7 @@
       .then(() => syncPlayerIcons())
       .catch((e) => {
         syncPlayerIcons(false);
-        toast(`تعذّر تشغيل الصوت: ${e}`, "err");
+        toast(tr(`Could not play audio: ${e}`, `تعذّر تشغيل الصوت: ${e}`), "err");
       });
   }
 
@@ -1211,7 +1213,7 @@
     groupEl.innerHTML = "";
     const formats = info.formats || [];
     const defaultBadge = (info.ext || "FILE").toUpperCase();
-    const defaultSub = info.category_label || "اختر صيغة";
+    const defaultSub = (isEnLang() && /[\u0600-\u06FF]/.test(info.category_label || "")) ? "Choose format" : (info.category_label || tr("Choose format", "اختر صيغة"));
     let busy = false;
 
     const setCenter = (b, s, cls = "", isSvg = false) => {
@@ -1225,7 +1227,7 @@
     };
 
     if (!formats.length) {
-      setCenter("!", "غير مدعوم", "err");
+      setCenter("!", tr("Unsupported", "غير مدعوم"), "err");
       return;
     }
 
@@ -1241,7 +1243,7 @@
       g.setAttribute("class", `rd-wedge${fmt.needs_ffmpeg ? " needs-ff" : ""}`);
       g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
-      g.setAttribute("aria-label", `تحويل إلى ${fmt.label}`);
+      g.setAttribute("aria-label", tr(`Convert to ${fmt.label}`, `تحويل إلى ${fmt.label}`));
 
       const p = document.createElementNS(svgNS, "path");
       p.setAttribute("d", makeWedgePath(63, 148, a0, a1, formats.length > 6 ? 3.2 : 4.2));
@@ -1265,7 +1267,7 @@
       }
 
       const hoverIn = () => {
-        if (!busy) setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
+        if (!busy) setCenter(fmt.label, fmt.needs_ffmpeg ? tr("Requires FFmpeg", "يتطلب FFmpeg") : ((isEnLang() && /[\u0600-\u06FF]/.test(fmt.desc || "")) ? "Click to convert" : (fmt.desc || tr("Click to convert", "اضغط للتحويل"))));
       };
       const hoverOut = () => {
         if (!busy) setCenter(defaultBadge, defaultSub);
@@ -1275,7 +1277,7 @@
         busy = true;
         g.classList.add("active");
         progressEl.hidden = false;
-        setCenter("...", `تحويل إلى ${fmt.label}`);
+        setCenter("...", tr(`Converting to ${fmt.label}`, `تحويل إلى ${fmt.label}`));
         try {
           const outPath = await invoke("convert_file", {
             path: info.path,
@@ -1285,7 +1287,7 @@
           const outName = String(outPath).split(/[\\/]/).pop() || fmt.label;
           setCenter(ICONS.check, outName, "ok", true);
           lastConvOutput = String(outPath);
-          toast(`تم التحويل: ${outName}`, "ok");
+          toast(tr(`Converted: ${outName}`, `تم التحويل: ${outName}`), "ok");
           if (onDone) onDone(String(outPath));
         } catch (e) {
           progressEl.hidden = true;
@@ -1331,7 +1333,7 @@
         progressEl: $("inline-progress-ring"),
         info,
         onDone: (outPath) => {
-          $("conv-result-text").textContent = `تم الحفظ: ${outPath.split(/[\\/]/).pop()}`;
+          $("conv-result-text").textContent = tr(`Saved: ${outPath.split(/[\\/]/).pop()}`, `تم الحفظ: ${outPath.split(/[\\/]/).pop()}`);
           $("conv-result-bar").hidden = false;
         },
       });
@@ -1343,12 +1345,12 @@
   $("btn-conv-pick").addEventListener("click", async () => {
     try {
       if (!tauriDialog || !tauriDialog.open) {
-        toast("منتقي الملفات غير متاح", "err");
+        toast(tr("File picker unavailable", "منتقي الملفات غير متاح"), "err");
         return;
       }
       const picked = await tauriDialog.open({
         multiple: false,
-        title: "اختر أي ملف لتحويل صيغته بـ RustDrop",
+        title: tr("Choose a file to convert with RustDrop", "اختر أي ملف لتحويل صيغته بـ RustDrop"),
       });
       if (typeof picked === "string" && picked.trim()) {
         await loadFileIntoConverter(picked);
@@ -1396,7 +1398,7 @@
       try {
         const enabled = await invoke("set_context_menu_enabled", { enabled: e.target.checked });
         ctxToggle.checked = Boolean(enabled);
-        toast(enabled ? "تم تفعيل قائمة كليك يمين في Windows" : "تم تعطيل قائمة كليك يمين", "ok");
+        toast(enabled ? tr("Windows Explorer context menu enabled", "تم تفعيل قائمة كليك يمين في Windows") : tr("Windows Explorer context menu disabled", "تم تعطيل قائمة كليك يمين"), "ok");
       } catch (err) {
         e.target.checked = !e.target.checked;
         toast(String(err), "err");
@@ -1434,8 +1436,8 @@
       card.addEventListener("click", () => {
         ffSelectedVariant = opt.id;
         $("ff-footer-note").textContent = opt.id === "winget"
-          ? "يثبّت FFmpeg على نظام Windows بالكامل عبر أداة winget الرسمية."
-          : "يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.";
+          ? tr("Installs FFmpeg system-wide on Windows using winget.", "يثبّت FFmpeg على نظام Windows بالكامل عبر أداة winget الرسمية.")
+          : tr("Stored inside RustDrop's app data folder without affecting your system.", "يُحفظ داخل مجلد بيانات RustDrop فقط دون التأثير على نظامك.");
         renderFfmpegOptions();
       });
       listEl.appendChild(card);
@@ -1461,7 +1463,7 @@
       const bar = $("ff-progress-bar");
       if (st.status === "installing_winget" || st.status === "extracting" || (st.status === "downloading" && st.total_bytes === 0)) {
         bar.removeAttribute("value");
-        $("ff-prog-stats").textContent = st.status === "extracting" ? "استخراج..." : "";
+        $("ff-prog-stats").textContent = st.status === "extracting" ? tr("Extracting...", "استخراج...") : "";
       } else {
         const pct = Math.min(100, Math.round((st.progress || 0) * 100));
         bar.value = pct;
@@ -1477,7 +1479,7 @@
       if (st.status === "completed") {
         stopFfPoll();
         await refreshDesktopInfo();
-        toast("تم تثبيت FFmpeg بنجاح!", "ok");
+        toast(tr("FFmpeg installed successfully", "تم تثبيت FFmpeg بنجاح!"), "ok");
         setTimeout(() => {
           if (ffDialog.open) ffDialog.close();
         }, 900);
@@ -1535,7 +1537,7 @@
       try {
         await invoke("remove_managed_ffmpeg");
         await refreshDesktopInfo();
-        toast("تمت إزالة FFmpeg المحمّل", "ok");
+        toast(tr("Downloaded FFmpeg removed", "تمت إزالة FFmpeg المحمّل"), "ok");
       } catch (e) {
         toast(String(e), "err");
       }
@@ -1710,8 +1712,8 @@
       meta.push(`<span class="tr-pct" dir="ltr">${pct}%</span>`);
 
       const progHtml = tr.state === "initializing"
-        ? `<progress class="dl-progress" aria-label="جاري فحص ${escapeAttr(tr.name)}"></progress>`
-        : `<progress class="dl-progress" max="100" value="${pct}" aria-label="تقدّم ${escapeAttr(tr.name)}"></progress>`;
+        ? `<progress class="dl-progress" aria-label="${tr("Checking", "جاري فحص")} ${escapeAttr(tr.name)}"></progress>`
+        : `<progress class="dl-progress" max="100" value="${pct}" aria-label="${tr("Progress", "تقدّم")} ${escapeAttr(tr.name)}"></progress>`;
 
       const sparkHtml = makeSparklineSvg(tr.speed_history);
       const errHtml = tr.error ? `<div class="dl-err">${escapeHtml(tr.error)}</div>` : "";
@@ -1719,18 +1721,18 @@
       const isActive = tr.state === "downloading" || tr.state === "seeding" || tr.state === "initializing";
       const actions = [];
       if (tr.finished && tr.primary_file_path) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="تشغيل/فتح الملف المكتمل" aria-label="فتح الملف">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="${tr("Open completed file", "تشغيل/فتح الملف المكتمل")}" aria-label="${tr("Open file", "فتح الملف")}">${ICONS.play}</button>`);
       } else if (isActive) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="إيقاف مؤقت" aria-label="إيقاف مؤقت">${ICONS.pause}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="pause" title="${tr("Pause", "إيقاف مؤقت")}" aria-label="${tr("Pause", "إيقاف مؤقت")}">${ICONS.pause}</button>`);
       } else {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="استئناف" aria-label="استئناف">${ICONS.play}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="${tr("Resume", "استئناف")}" aria-label="${tr("Resume", "استئناف")}">${ICONS.play}</button>`);
       }
-      actions.push(`<button type="button" class="icon-btn-sm${tr.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${tr.force_started ? "إيقاف البدء الإجباري" : "بدء إجباري (Force Start)"}" aria-label="بدء إجباري">${ICONS.bolt}</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm${tr.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${tr.force_started ? tr("Stop Force Start", "إيقاف البدء الإجباري") : tr("Force Start", "بدء إجباري")}" aria-label="${tr("Force Start", "بدء إجباري")}">${ICONS.bolt}</button>`);
       if (Array.isArray(tr.files) && tr.files.length > 0) {
-        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="تعديل الملفات المحددة" aria-label="تعديل الملفات">${ICONS.files}</button>`);
+        actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="${tr("Edit selected files", "تعديل الملفات المحددة")}" aria-label="${tr("Edit files", "تعديل الملفات")}">${ICONS.files}</button>`);
       }
-      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="فتح المجلد" aria-label="فتح المجلد">${ICONS.folder}</button>`);
-      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="delete" title="حذف التورنت" aria-label="حذف التورنت">${ICONS.trash}</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="${tr("Open folder", "فتح المجلد")}" aria-label="${tr("Open folder", "فتح المجلد")}">${ICONS.folder}</button>`);
+      actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="delete" title="${tr("Remove torrent", "حذف التورنت")}" aria-label="${tr("Remove torrent", "حذف التورنت")}">${ICONS.trash}</button>`);
 
       card.innerHTML = `
         <div class="tr-icon-badge ${badgeCls}" aria-hidden="true">${tr.finished ? ICONS.check : "P2P"}</div>
@@ -1761,10 +1763,10 @@
             } else if (act === "force") {
               if (tr.force_started && isActive) {
                 await invoke("torrent_pause", { id: tr.id });
-                toast("تم إيقاف الوضع الإجباري", "info");
+                toast(tr("Force Start stopped", "تم إيقاف الوضع الإجباري"), "info");
               } else {
                 await invoke("torrent_resume", { id: tr.id, forceStart: true });
-                toast("تم تفعيل البدء الإجباري (Force Start)", "ok");
+                toast(tr("Force Start enabled", "تم تفعيل البدء الإجباري (Force Start)"), "ok");
               }
             } else if (act === "files") {
               openTorrentEditDialog(tr);
@@ -1827,7 +1829,7 @@
       });
       box.appendChild(b);
     };
-    addChip("all", `الكل (${tpFiles.length})`);
+    addChip("all", tr(`All (${tpFiles.length})`, `الكل (${tpFiles.length})`));
     for (const [ext, n] of top) addChip(ext, `.${ext} (${n})`);
   }
 
@@ -1836,7 +1838,7 @@
     for (const f of tpFiles) {
       if (tpSelected.has(f.index)) bytes += (f.size_bytes || 0);
     }
-    $("tp-summary").textContent = `تم تحديد ${tpSelected.size} / ${tpFiles.length} ملف • ${fmtBytes(bytes)}`;
+    $("tp-summary").textContent = tr(`${tpSelected.size} / ${tpFiles.length} files selected • ${fmtBytes(bytes)}`, `تم تحديد ${tpSelected.size} / ${tpFiles.length} ملف • ${fmtBytes(bytes)}`);
     $("btn-tp-confirm").disabled = tpSelected.size === 0;
   }
 
@@ -1845,7 +1847,7 @@
     box.innerHTML = "";
     const visible = filteredTpFiles();
     if (visible.length === 0) {
-      box.innerHTML = `<div class="qd-note" style="text-align:center;padding:18px;">لا توجد ملفات مطابقة للبحث.</div>`;
+      box.innerHTML = `<div class="qd-note" style="text-align:center;padding:18px;">${tr("No files match your search.", "لا توجد ملفات مطابقة للبحث.")}</div>`;
       updateTpSummary();
       return;
     }
@@ -1883,12 +1885,12 @@
     tpSearchQuery = "";
     tpExtFilter = "all";
     if ($("tp-search")) $("tp-search").value = "";
-    $("tp-title").textContent = preview.name || "اختيار ملفات التورنت";
-    $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(preview.total_bytes)}`;
+    $("tp-title").textContent = preview.name || tr("Select Torrent Files", "اختيار ملفات التورنت");
+    $("tp-subtitle").textContent = `${tpFiles.length} ${tr("files", "ملف")} • ${fmtBytes(preview.total_bytes)}`;
     $("tp-hash-badge").textContent = (preview.info_hash || "").slice(0, 16);
     $("tp-force-row").hidden = false;
     $("tp-force-start").checked = false;
-    $("btn-tp-confirm-label").textContent = "بدء التحميل";
+    $("btn-tp-confirm-label").textContent = tr("Start Download", "بدء التحميل");
     renderTpExtChips();
     renderTpFiles();
     if (!tpDialog.open) tpDialog.showModal();
@@ -1904,11 +1906,11 @@
     tpSearchQuery = "";
     tpExtFilter = "all";
     if ($("tp-search")) $("tp-search").value = "";
-    $("tp-title").textContent = `تعديل ملفات: ${tr.name}`;
-    $("tp-subtitle").textContent = `${tpFiles.length} ملف • ${fmtBytes(tr.total_bytes)}`;
+    $("tp-title").textContent = tr(`Edit files: ${tr.name}`, `تعديل ملفات: ${tr.name}`);
+    $("tp-subtitle").textContent = `${tpFiles.length} ${tr("files", "ملف")} • ${fmtBytes(tr.total_bytes)}`;
     $("tp-hash-badge").textContent = (tr.info_hash || "").slice(0, 16);
     $("tp-force-row").hidden = true;
-    $("btn-tp-confirm-label").textContent = "حفظ الملفات المحددة";
+    $("btn-tp-confirm-label").textContent = tr("Save Selection", "حفظ الملفات المحددة");
     renderTpExtChips();
     renderTpFiles();
     if (!tpDialog.open) tpDialog.showModal();
@@ -1926,14 +1928,14 @@
     if (!btn) return;
     btn.disabled = loading;
     btn.querySelector(".btn-spinner").hidden = !loading;
-    $("btn-inspect-torrent-label").textContent = loading ? "جاري جلب الملفات..." : "فحص التورنت";
+    $("btn-inspect-torrent-label").textContent = loading ? tr("Fetching metadata...", "جاري جلب الملفات...") : tr("Inspect Torrent", "فحص التورنت");
   }
 
   async function inspectTorrent(source) {
     if (!trError) return;
     trError.hidden = true;
     if (!source || !source.trim()) {
-      trError.textContent = "يرجى إدخال رابط magnet أو اختيار ملف .torrent أولاً.";
+      trError.textContent = tr("Enter a magnet link or choose a .torrent file first.", "يرجى إدخال رابط magnet أو اختيار ملف .torrent أولاً.");
       trError.hidden = false;
       return;
     }
@@ -1970,20 +1972,20 @@
           $("btn-clear-torrent").hidden = false;
           if (/^magnet:\?/i.test(text)) inspectTorrent(text);
         } else {
-          toast("الحافظة فارغة", "info");
+          toast(tr("Clipboard is empty", "الحافظة فارغة"), "info");
         }
       } catch (_) {
-        toast("اضغط Ctrl+V للصق الرابط", "info");
+        toast(tr("Press Ctrl+V to paste the link", "اضغط Ctrl+V للصق الرابط"), "info");
         trInput.focus();
       }
     });
     $("btn-pick-torrent").addEventListener("click", async () => {
       try {
-        if (!tauriDialog || !tauriDialog.open) return toast("منتقي الملفات غير متاح", "err");
+        if (!tauriDialog || !tauriDialog.open) return toast(tr("File picker unavailable", "منتقي الملفات غير متاح"), "err");
         const picked = await tauriDialog.open({
           multiple: false,
           filters: [{ name: "BitTorrent", extensions: ["torrent"] }],
-          title: "اختر ملف .torrent",
+          title: tr("Select a .torrent file", "اختر ملف .torrent"),
         });
         if (typeof picked === "string" && picked.trim()) {
           trInput.value = picked;
@@ -2008,7 +2010,7 @@
     $("btn-torrent-pause-all").addEventListener("click", async () => {
       try {
         const n = await invoke("torrent_pause_all");
-        toast(`تم إيقاف ${n || 0} مهمة تورنت مؤقتاً`, "info");
+        toast(tr(`Paused ${n || 0} torrent task(s)`, `تم إيقاف ${n || 0} مهمة تورنت مؤقتاً`), "info");
         await pollTorrents();
       } catch (e) {
         toast(String(e), "err");
@@ -2039,7 +2041,7 @@
     try {
       if (tpMode === "edit" && tpEditId !== null) {
         await invoke("torrent_update_files", { id: tpEditId, onlyFiles });
-        toast("تم تحديث الملفات المحددة", "ok");
+        toast(tr("File selection updated", "تم تحديث الملفات المحددة"), "ok");
       } else {
         const forceStart = Boolean($("tp-force-start").checked);
         await invoke("torrent_add", {
@@ -2048,7 +2050,7 @@
           onlyFiles,
           forceStart,
         });
-        toast(forceStart ? "بدأ التورنت فوراً (Force Start)!" : "تمت إضافة التورنت بنجاح!", "ok");
+        toast(forceStart ? tr("Torrent force-started", "بدأ التورنت فوراً (Force Start)!") : tr("Torrent added", "تمت إضافة التورنت بنجاح!"), "ok");
       }
       tpDialog.close();
       await pollTorrents();
@@ -2066,7 +2068,7 @@
     const deleteFiles = Boolean($("td-delete-files").checked);
     try {
       await invoke("torrent_delete", { id: tdPendingId, deleteFiles });
-      toast(deleteFiles ? "تم حذف التورنت وملفاته" : "تم حذف التورنت من القائمة", "ok");
+      toast(deleteFiles ? tr("Torrent and files deleted", "تم حذف التورنت وملفاته") : tr("Torrent removed from list", "تم حذف التورنت من القائمة"), "ok");
       tdDialog.close();
       tdPendingId = null;
       await pollTorrents();
@@ -2089,7 +2091,7 @@
         const saved = await invoke("torrent_save_settings", { settings: next });
         torrentSettings = { ...torrentSettings, ...saved };
         syncTorrentSettingsUI();
-        toast("تم حفظ إعدادات التورنت وتطبيق الحدود فوراً", "ok");
+        toast(tr("Torrent settings saved and applied", "تم حفظ إعدادات التورنت وتطبيق الحدود فوراً"), "ok");
       } catch (e) {
         toast(String(e), "err");
       }
@@ -2099,29 +2101,29 @@
   // ===== Batch Convert & Smart Compress =====
   if ($("btn-batch-pick")) {
     $("btn-batch-pick").addEventListener("click", async () => {
-      if (!tauriDialog || !tauriDialog.open) return toast("منتقي الملفات غير متاح", "err");
+      if (!tauriDialog || !tauriDialog.open) return toast(tr("File picker unavailable", "منتقي الملفات غير متاح"), "err");
       const target = $("batch-target-select").value;
       try {
         const picked = await tauriDialog.open({
           multiple: true,
-          title: "اختر مجموعة ملفات للتحويل أو الضغط",
+          title: tr("Select files to convert or compress", "اختر مجموعة ملفات للتحويل أو الضغط"),
         });
         if (!Array.isArray(picked) || picked.length === 0) return;
         const btn = $("btn-batch-pick");
         btn.disabled = true;
-        btn.textContent = `جاري معالجة ${picked.length} ملف...`;
+        btn.textContent = tr(`Processing ${picked.length} files...`, `جاري معالجة ${picked.length} ملف...`);
         const summary = await invoke("batch_convert_files", { paths: picked, targetFormat: target });
         const saved = summary.total_original_bytes > summary.total_output_bytes && summary.total_original_bytes > 0
-          ? ` • تم توفير ${Math.round(((summary.total_original_bytes - summary.total_output_bytes) / summary.total_original_bytes) * 100)}%`
+          ? tr(` • Saved ${Math.round(((summary.total_original_bytes - summary.total_output_bytes) / summary.total_original_bytes) * 100)}%`, ` • تم توفير ${Math.round(((summary.total_original_bytes - summary.total_output_bytes) / summary.total_original_bytes) * 100)}%`)
           : "";
-        $("batch-result-text").textContent = `تم تحويل ${summary.succeeded} / ${summary.total} ملف بنجاح${summary.failed > 0 ? ` (فشل ${summary.failed})` : ""}${saved}`;
+        $("batch-result-text").textContent = tr(`Converted ${summary.succeeded} / ${summary.total} files${summary.failed > 0 ? ` (${summary.failed} failed)` : ""}${saved}`, `تم تحويل ${summary.succeeded} / ${summary.total} ملف بنجاح${summary.failed > 0 ? ` (فشل ${summary.failed})` : ""}${saved}`);
         $("batch-result-bar").hidden = false;
-        toast(`اكتملت الدفعة: ${summary.succeeded}/${summary.total}`, summary.failed > 0 ? "info" : "ok");
+        toast(tr(`Batch finished: ${summary.succeeded}/${summary.total}`, `اكتملت الدفعة: ${summary.succeeded}/${summary.total}`), summary.failed > 0 ? "info" : "ok");
       } catch (e) {
         toast(String(e), "err");
       } finally {
         $("btn-batch-pick").disabled = false;
-        $("btn-batch-pick").textContent = "اختيار عدة ملفات";
+        $("btn-batch-pick").textContent = tr("Select Multiple Files", "اختيار عدة ملفات");
       }
     });
   }
@@ -2135,7 +2137,7 @@
       try {
         const enabled = await invoke("set_drop_bubble_enabled", { enabled: want });
         bubbleToggle.checked = Boolean(enabled);
-        toast(enabled ? "تم تشغيل كرة السحب العائمة" : "تم إغلاق كرة السحب العائمة", "ok");
+        toast(enabled ? tr("Drop Bubble enabled", "تم تشغيل كرة السحب العائمة") : tr("Drop Bubble closed", "تم إغلاق كرة السحب العائمة"), "ok");
       } catch (err) {
         bubbleToggle.checked = !want;
         toast(String(err), "err");
@@ -2156,8 +2158,8 @@
         magnetToggle.checked = Boolean(enabled);
         toast(
           enabled
-            ? "تم تسجيل RustDrop لروابط Magnet وملفات .torrent — اختره من إعدادات Windows إن كان هناك تطبيق آخر محدد."
-            : "تم إلغاء تسجيل روابط Magnet وملفات .torrent",
+            ? tr("RustDrop registered for Magnet links and .torrent files — pick it in Windows Default Apps if another app is active.", "تم تسجيل RustDrop لروابط Magnet وملفات .torrent — اختره من إعدادات Windows إن كان هناك تطبيق آخر محدد.")
+            : tr("Magnet and .torrent handlers unregistered", "تم إلغاء تسجيل روابط Magnet وملفات .torrent"),
           "ok"
         );
       } catch (err) {
@@ -2185,25 +2187,25 @@
     $("btn-check-update").addEventListener("click", async () => {
       const btn = $("btn-check-update");
       btn.disabled = true;
-      btn.textContent = "جاري الفحص...";
+      btn.textContent = tr("Checking...", "جاري الفحص...");
       try {
         const res = await invoke("check_app_update");
         if (res.update_available) {
           pendingUpdateUrl = res.download_url || res.repo_url || "";
-          $("update-status-text").textContent = `يتوفر تحديث جديد: v${res.latest_version} — ${res.notes_ar || ""}`;
+          $("update-status-text").textContent = tr(`Update available: v${res.latest_version}`, `يتوفر تحديث جديد: v${res.latest_version} — ${res.notes_ar || ""}`);
           $("btn-open-update").hidden = !pendingUpdateUrl;
-          toast(`يتوفر تحديث جديد v${res.latest_version}`, "ok");
+          toast(tr(`Update available: v${res.latest_version}`, `يتوفر تحديث جديد v${res.latest_version}`), "ok");
         } else {
-          $("update-status-text").textContent = `أنت تستخدم أحدث إصدار (v${res.current_version})`;
+          $("update-status-text").textContent = tr(`You are up to date (v${res.current_version})`, `أنت تستخدم أحدث إصدار (v${res.current_version})`);
           $("btn-open-update").hidden = true;
-          toast("لديك أحدث إصدار بالفعل", "ok");
+          toast(tr("Already on the latest version", "لديك أحدث إصدار بالفعل"), "ok");
         }
       } catch (e) {
         $("update-status-text").textContent = String(e);
         toast(String(e), "err");
       } finally {
         btn.disabled = false;
-        btn.textContent = "فحص التحديثات";
+        btn.textContent = tr("Check Updates", "فحص التحديثات");
       }
     });
   }

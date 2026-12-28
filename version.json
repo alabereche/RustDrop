@@ -1,8 +1,10 @@
 {
-  "version": "1.5.5",
-  "notes_ar": "عقرب ثوانٍ ذهبي طويل ورقيق مع إصلاح اختفائه في الوضع العمودي داخل WebView2، إخفاء شريط التمرير مع بقاء التمرير السلس يعمل، إصلاح زر التشغيل/الإيقاف المؤقت في المشغّل المصغّر ليُظهر أيقونتَي الإيقاف البيضاوين بوضوح تام، وتحسين التجاوب السلس لكل الأحجام الداخلية من 940×640 حتى الشاشات الواسعة.",
-  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.5-windows-x64-setup.exe",
-  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.5-windows-x64-portable.zip",
+  "version": "1.5.6",
+  "notes_en": "First mature release. English (LTR) is now the default language with complete Arabic (RTL) separation, refined 3D analog clock with long thin second hand, hidden scrollbars, reliable mini-player Play/Pause icon, and fluid responsive layout.",
+  "notes_ar": "أول إصدار مستقر ناضج: أصبحت الإنجليزية (LTR) اللغة الافتراضية مع فصل كامل عن العربية (RTL) بدون أي اختلاط، ساعة ذهبية ثلاثية الأبعاد بعقرب ثوانٍ طويل ورقيق، إخفاء شريط التمرير، إصلاح زر التشغيل/الإيقاف، وتجاوب سلس لكل أحجام النوافذ.",
+  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.6-windows-x64-setup.exe",
+  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.6-windows-x64-portable.zip",
   "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.1-arm64-v8a.apk",
+  "release_url": "https://github.com/alabereche/RustDrop/releases/tag/v1.5.6",
   "repo_url": "https://github.com/alabereche/RustDrop"
 }

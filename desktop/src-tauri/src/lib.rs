@@ -25,7 +25,7 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 fn default_language() -> String {
-    "ar".to_string()
+    "en".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -650,7 +650,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.5".to_string(),
+        app_version: "1.5.6".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -692,7 +692,7 @@ async fn resolve_url(url: String, preferred_client: Option<String>, cookies: Opt
     let settings = load_settings_internal();
     let opts = ResolveOptions {
         cookies: cookies.or(settings.cookies).filter(|s| !s.trim().is_empty()),
-        hl: if settings.language == "en" { "en".to_string() } else { "ar".to_string() },
+        hl: if settings.language == "ar" { "ar".to_string() } else { "en".to_string() },
         gl: "DZ".to_string(),
         preferred_client: preferred_client
             .or(settings.preferred_client)
@@ -1905,7 +1905,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.5", "windows")
+        rustdrop_core::check_update_json("1.5.6", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;

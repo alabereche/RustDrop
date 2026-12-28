@@ -31,6 +31,34 @@
   const SVG_CHECK = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
   const SVG_ERR = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
 
+  const isAr = (() => {
+    try { return localStorage.getItem("rd_lang") === "ar"; } catch (_) { return false; }
+  })();
+  const tr = (en, ar) => (isAr ? ar : en);
+
+  function localizedCat(raw) {
+    if (!isAr) {
+      const m = {
+        "صورة": "Image",
+        "صوت": "Audio",
+        "فيديو": "Video",
+        "مستند": "Document",
+        "نص": "Text",
+      };
+      for (const [k, v] of Object.entries(m)) {
+        if (raw && raw.includes(k)) return v;
+      }
+      if (/[\u0600-\u06FF]/.test(raw || "")) return "Choose format";
+    }
+    return raw || tr("Choose format", "اختر صيغة");
+  }
+
+  function localizedDesc(fmt) {
+    if (fmt.needs_ffmpeg) return tr("Requires FFmpeg", "يتطلب FFmpeg");
+    if (!isAr && /[\u0600-\u06FF]/.test(fmt.desc || "")) return tr("Click to convert", "اضغط للتحويل");
+    return fmt.desc || tr("Click to convert", "اضغط للتحويل");
+  }
+
   function setCenter(badge, sub, cls = "", isSvg = false) {
     const c = $("wheel-center");
     c.className = `wheel-center ${cls}`.trim();
@@ -49,12 +77,13 @@
 
     if (!formats.length) {
       group.innerHTML = "";
-      setCenter("!", "غير مدعوم", "err");
+      setCenter("!", tr("Unsupported", "غير مدعوم"), "err");
       return;
     }
 
     const defaultBadge = (info.ext || "FILE").toUpperCase();
-    setCenter(defaultBadge, info.category_label || "اختر صيغة");
+    const catLabel = localizedCat(info.category_label);
+    setCenter(defaultBadge, catLabel);
 
     const step = 360 / formats.length;
     const svgNS = "http://www.w3.org/2000/svg";
@@ -69,7 +98,7 @@
       g.setAttribute("class", `wedge-group${fmt.needs_ffmpeg ? " needs-ff" : ""}`);
       g.setAttribute("tabindex", "0");
       g.setAttribute("role", "button");
-      g.setAttribute("aria-label", `تحويل إلى ${fmt.label}`);
+      g.setAttribute("aria-label", tr(`Convert to ${fmt.label}`, `تحويل إلى ${fmt.label}`));
 
       const path = document.createElementNS(svgNS, "path");
       path.setAttribute("class", "wedge-path");
@@ -94,17 +123,17 @@
       }
 
       const onEnter = () => {
-        if (!busy) setCenter(fmt.label, fmt.needs_ffmpeg ? "يتطلب FFmpeg" : (fmt.desc || "اضغط للتحويل"));
+        if (!busy) setCenter(fmt.label, localizedDesc(fmt));
       };
       const onLeave = () => {
-        if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");
+        if (!busy) setCenter(defaultBadge, catLabel);
       };
       const onPick = async () => {
         if (busy) return;
         busy = true;
         g.classList.add("active");
         $("progress-ring").hidden = false;
-        setCenter("...", `تحويل إلى ${fmt.label}`);
+        setCenter("...", tr(`Converting to ${fmt.label}`, `تحويل إلى ${fmt.label}`));
         try {
           const outPath = await invoke("convert_file", {
             path: targetPath,
@@ -120,7 +149,7 @@
           setCenter(SVG_ERR, String(e).slice(0, 26), "err", true);
           busy = false;
           setTimeout(() => {
-            if (!busy) setCenter(defaultBadge, info.category_label || "اختر صيغة");
+            if (!busy) setCenter(defaultBadge, catLabel);
           }, 2400);
         }
       };
@@ -155,6 +184,12 @@
   });
 
   async function init() {
+    if (isAr) {
+      $("wheel-stage")?.setAttribute("aria-label", "محوّل الصيغ الدائري RustDrop");
+      $("wheel-svg")?.setAttribute("aria-label", "اختيار الصيغة المستهدفة");
+      $("wheel-center")?.setAttribute("title", "إغلاق (Esc)");
+      $("wheel-close")?.setAttribute("aria-label", "إغلاق");
+    }
     // Fast path: zero-IPC instant first-frame preload injected by Rust setup()
     if (window.__WHEEL_PRELOAD__ && window.__WHEEL_PRELOAD__.path) {
       fileInfo = window.__WHEEL_PRELOAD__;
@@ -167,7 +202,7 @@
     try {
       targetPath = await invoke("get_wheel_target");
       if (!targetPath) {
-        setCenter("!", "لا يوجد ملف", "err");
+        setCenter("!", tr("No file", "لا يوجد ملف"), "err");
         return;
       }
       fileInfo = await invoke("inspect_file", { path: targetPath });

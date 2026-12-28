@@ -380,7 +380,7 @@
     },
   };
 
-  let curLang = "ar";
+  let curLang = "en";
   try {
     const saved = localStorage.getItem("rd_lang");
     if (saved === "en" || saved === "ar") curLang = saved;
@@ -392,7 +392,7 @@
   }
 
   function t(key) {
-    return (DICT[curLang] && DICT[curLang][key]) || (DICT.ar && DICT.ar[key]) || key;
+    return (DICT[curLang] && DICT[curLang][key]) || (DICT.en && DICT.en[key]) || (DICT.ar && DICT.ar[key]) || key;
   }
 
   function applyDom() {
