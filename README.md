@@ -8,8 +8,8 @@ Supports YouTube, Facebook, TikTok, Instagram, X/Twitter, direct HTTP(S)/HLS URL
 
 | Platform | Version | Artifact | Size |
 | --- | --- | --- | --- |
-| Windows x64 (NSIS installer) | `1.5.4` | [RustDrop-v1.5.4-windows-x64-setup.exe](releases/RustDrop-v1.5.4-windows-x64-setup.exe) | 5.88 MiB (6,162,907 bytes) |
-| Windows x64 (portable archive) | `1.5.4` | [RustDrop-v1.5.4-windows-x64-portable.zip](releases/RustDrop-v1.5.4-windows-x64-portable.zip) | 7.73 MiB (8,104,416 bytes) |
+| Windows x64 (NSIS installer) | `1.5.5` | [RustDrop-v1.5.5-windows-x64-setup.exe](releases/RustDrop-v1.5.5-windows-x64-setup.exe) | 5.88 MiB (6,165,144 bytes) |
+| Windows x64 (portable archive) | `1.5.5` | [RustDrop-v1.5.5-windows-x64-portable.zip](releases/RustDrop-v1.5.5-windows-x64-portable.zip) | 7.73 MiB (8,105,438 bytes) |
 | Android `arm64-v8a` (signed APK v2) | `1.5.1` | [RustDrop-v1.5.1-arm64-v8a.apk](releases/RustDrop-v1.5.1-arm64-v8a.apk) | 12.32 MiB (12,919,338 bytes) |
 
 The portable ZIP bundles `RustDrop.exe` and `WebView2Loader.dll`. Update metadata lives in [`version.json`](version.json).

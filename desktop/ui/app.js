@@ -263,7 +263,7 @@
     }
     if ($("update-status-text") && !pendingUpdateUrl) {
       const pfx = window.RD_I18N ? window.RD_I18N.t("cur_version_prefix") : "الإصدار الحالي";
-      $("update-status-text").textContent = `${pfx}: v1.5.4`;
+      $("update-status-text").textContent = `${pfx}: v1.5.5`;
     }
     if ($("diag-log-box") && (!cachedDiagLogs || cachedDiagLogs.length === 0)) {
       $("diag-log-box").dir = isEn ? "ltr" : "rtl";
@@ -1129,26 +1129,36 @@
       });
   }
 
+  const MP_ICON_PLAY = `<svg viewBox="0 0 24 24" width="20" height="20" fill="#ffffff" aria-hidden="true"><path d="M8.5 5.3v13.4a.85.85 0 0 0 1.3.72l10.4-6.7a.85.85 0 0 0 0-1.44L9.8 4.58a.85.85 0 0 0-1.3.72z"/></svg>`;
+  const MP_ICON_PAUSE = `<svg viewBox="0 0 24 24" width="20" height="20" fill="#ffffff" aria-hidden="true"><rect x="6.5" y="4.8" width="4.2" height="14.4" rx="1.5"/><rect x="13.3" y="4.8" width="4.2" height="14.4" rx="1.5"/></svg>`;
+  let mpLastPlaying = null;
+
   function syncPlayerIcons(forcePlaying) {
     const playing = typeof forcePlaying === "boolean" ? forcePlaying : !mpAudio.paused;
-    const playSvg = $("mp-icon-play");
-    const pauseSvg = $("mp-icon-pause");
-    if (playSvg) {
-      playSvg.hidden = playing;
-      playSvg.style.display = playing ? "none" : "block";
+    const icoSlot = $("mp-play-ico");
+    if (mpPlayBtn) {
+      mpPlayBtn.dataset.state = playing ? "playing" : "paused";
+      const isEn = window.RD_I18N && window.RD_I18N.getLang() === "en";
+      mpPlayBtn.setAttribute("aria-label", playing ? (isEn ? "Pause" : "إيقاف مؤقت") : (isEn ? "Play" : "تشغيل"));
     }
-    if (pauseSvg) {
-      pauseSvg.hidden = !playing;
-      pauseSvg.style.display = playing ? "block" : "none";
+    if (icoSlot && (mpLastPlaying !== playing || !icoSlot.querySelector("svg"))) {
+      icoSlot.innerHTML = playing ? MP_ICON_PAUSE : MP_ICON_PLAY;
     }
+    const changed = mpLastPlaying !== playing;
+    mpLastPlaying = playing;
     const thumb = $("mp-thumb");
     if (thumb) thumb.classList.toggle("spinning", playing && !mpEl.hidden);
-    renderDownloads();
+    if (changed) renderDownloads();
   }
 
   mpPlayBtn.addEventListener("click", () => {
-    if (mpAudio.paused) mpAudio.play().then(() => syncPlayerIcons()).catch(() => {});
-    else mpAudio.pause();
+    if (mpAudio.paused) {
+      syncPlayerIcons(true);
+      mpAudio.play().then(() => syncPlayerIcons(true)).catch(() => syncPlayerIcons(false));
+    } else {
+      mpAudio.pause();
+      syncPlayerIcons(false);
+    }
   });
   mpAudio.addEventListener("play", () => syncPlayerIcons(true));
   mpAudio.addEventListener("playing", () => syncPlayerIcons(true));

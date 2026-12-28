@@ -293,29 +293,28 @@ input, textarea, select, [dir="ltr"] {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-/* ===== Scrollbar (Modern Web Guidance) ===== */
-.scroller {
-  --scrollbar-thumb: var(--scrollbar-thumb);
-  --scrollbar-track: var(--scrollbar-track);
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+/* ===== Hidden Scrollbars (smooth wheel/touch/keyboard scrolling remains active) ===== */
+.scroller,
+.content-area,
+.modal-body,
+.tp-list,
+.diag-log-box,
+.settings-panels,
+textarea {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
 }
 
-@supports not (scrollbar-color: auto) {
-  .scroller {
-    scrollbar-width: auto;
-  }
-  .scroller::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  .scroller::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: 999px;
-  }
-  .scroller::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-  }
+.scroller::-webkit-scrollbar,
+.content-area::-webkit-scrollbar,
+.modal-body::-webkit-scrollbar,
+.tp-list::-webkit-scrollbar,
+.diag-log-box::-webkit-scrollbar,
+.settings-panels::-webkit-scrollbar,
+textarea::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
 }
 
 /* ===== App Shell & Frameless Glass Titlebar ===== */
@@ -3315,9 +3314,340 @@ html:has(meta[name="color-scheme"][content="light"]) .icon-btn-sm {
 @media (prefers-reduced-motion: reduce) {
   .mp-thumb.spinning,
   .rd-eq i,
-  .neo-clock-bezel {
+  .neo-clock-bezel,
+  .mp-play-btn {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ===== v1.5.5 Global Hidden Scrollbars, Clock Needle Eye, Play/Pause Button & Fluid Responsive Sizing ===== */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+}
+
+/* Second-hand counterweight eye adapts to Dark Obsidian & Light Porcelain */
+.clk-sec-eye {
+  fill: #141724;
+}
+
+@media (prefers-color-scheme: light) {
+  html:not(:has(> head > meta[name="color-scheme"][content="dark"])) .clk-sec-eye {
+    fill: #eef0f6;
+  }
+}
+
+html:has(> head > meta[name="color-scheme"][content="light"]) .clk-sec-eye {
+  fill: #eef0f6;
+}
+
+/* Bulletproof Apple Music-grade Mini Player Play/Pause Button */
+.mp-play-btn {
+  width: clamp(38px, 3.2vw, 44px);
+  height: clamp(38px, 3.2vw, 44px);
+  flex: 0 0 clamp(38px, 3.2vw, 44px);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.34);
+  background: linear-gradient(145deg, #ff4b64 0%, #ff6b3d 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  box-shadow:
+    0 8px 22px rgba(255, 78, 86, 0.44),
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.44),
+    inset 0 -2px 4px rgba(140, 20, 32, 0.28);
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.mp-play-btn[data-state="playing"] {
+  animation: mpPlayingPulse 2.1s ease-in-out infinite;
+}
+
+@keyframes mpPlayingPulse {
+  0%, 100% {
+    box-shadow:
+      0 8px 22px rgba(255, 78, 86, 0.46),
+      0 0 0 0 rgba(255, 94, 58, 0.32),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.46);
+  }
+  50% {
+    box-shadow:
+      0 10px 26px rgba(255, 78, 86, 0.62),
+      0 0 0 7px rgba(255, 94, 58, 0),
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.5);
+  }
+}
+
+.mp-play-ico {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  position: relative;
+  z-index: 3;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.26));
+}
+
+.mp-play-ico svg {
+  display: block !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+/* Fluid window-proportional layout variables (tracks EVERY resize from 940×640 to 2560×1440+) */
+:root {
+  --sidebar-w: clamp(202px, 19.2vw, 276px);
+  --ws-pad: clamp(10px, 1.3vw, 20px);
+  --ws-gap: clamp(10px, 1.25vw, 20px);
+}
+
+.titlebar {
+  height: clamp(38px, 3.2vw, 46px);
+  flex: 0 0 clamp(38px, 3.2vw, 46px);
+  padding: 0 clamp(10px, 1.2vw, 18px) 0 clamp(6px, 0.8vw, 12px);
+}
+
+.workspace {
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  gap: var(--ws-gap);
+  padding: clamp(8px, 1vw, 16px) var(--ws-pad) var(--ws-pad);
+}
+
+.sidebar {
+  border-radius: clamp(20px, 1.9vw, 28px);
+  padding: clamp(12px, 1.4vw, 20px) clamp(10px, 1.1vw, 16px);
+  gap: clamp(8px, 1.15vh, 14px);
+}
+
+.sidebar-hero {
+  gap: clamp(8px, 0.9vw, 12px);
+  padding: 2px 4px clamp(4px, 0.8vh, 10px);
+}
+
+.brand-squircle {
+  width: clamp(38px, 3.4vw, 50px);
+  height: clamp(38px, 3.4vw, 50px);
+  flex: 0 0 clamp(38px, 3.4vw, 50px);
+  border-radius: clamp(11px, 1.1vw, 15px);
+}
+
+.brand-meta strong {
+  font-size: clamp(0.94rem, 1.05vw, 1.14rem);
+}
+
+.brand-meta span {
+  font-size: clamp(0.68rem, 0.72vw, 0.78rem);
+}
+
+.side-nav {
+  gap: clamp(3px, 0.55vh, 7px);
+}
+
+.nav-item {
+  padding: clamp(8px, 0.95vh, 12px) clamp(10px, 1vw, 14px);
+  border-radius: clamp(12px, 1.2vw, 16px);
+  font-size: clamp(0.84rem, 0.9vw, 0.98rem);
+  gap: clamp(8px, 0.85vw, 12px);
+}
+
+.neo-clock-shell {
+  gap: clamp(5px, 0.8vh, 9px);
+  padding: clamp(2px, 0.5vh, 6px) 0 2px;
+}
+
+.neo-clock-bezel {
+  width: clamp(116px, min(14.6vw, 23vh), 198px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: clamp(7px, 0.75vw, 11px);
+}
+
+.neo-clock-digital {
+  font-size: clamp(0.68rem, 0.76vw, 0.78rem);
+  padding: clamp(2px, 0.35vh, 4px) clamp(9px, 0.9vw, 13px);
+}
+
+.quick-folder-btn {
+  padding: clamp(8px, 0.9vh, 11px) clamp(8px, 0.9vw, 13px);
+  font-size: clamp(0.76rem, 0.8vw, 0.86rem);
+  border-radius: clamp(11px, 1.1vw, 15px);
+}
+
+/* Main scrolling area & views scale smoothly with BOTH width and height */
+.content-area {
+  padding: clamp(4px, 0.6vh, 10px) clamp(4px, 0.8vw, 14px) clamp(24px, 3vh, 42px);
+  scroll-padding-bottom: 110px;
+}
+
+body.has-mini-player .content-area {
+  padding-bottom: clamp(96px, 13vh, 126px);
+}
+
+.view {
+  max-width: clamp(840px, 78vw, 1460px);
+  gap: clamp(12px, 1.65vh, 22px);
+  width: 100%;
+}
+
+.hero-header {
+  gap: clamp(6px, 0.9vh, 11px);
+  padding-top: clamp(2px, 0.7vh, 10px);
+}
+
+.hero-title {
+  font-size: clamp(1.48rem, min(2.7vw, 4.3vh), 2.72rem);
+}
+
+.hero-subtitle {
+  font-size: clamp(0.84rem, min(1vw, 1.6vh), 1.02rem);
+  max-width: 72ch;
+}
+
+.hero-card {
+  border-radius: clamp(20px, 2vw, 30px);
+  padding: clamp(14px, min(1.9vw, 2.5vh), 26px);
+  gap: clamp(10px, 1.4vh, 18px);
+}
+
+.resolve-form {
+  gap: clamp(8px, 1vw, 14px);
+}
+
+.url-well {
+  padding: clamp(5px, 0.65vh, 9px) clamp(10px, 1.1vw, 14px) clamp(5px, 0.65vh, 9px) 8px;
+  border-radius: clamp(14px, 1.5vw, 22px);
+}
+
+.btn-glow {
+  padding: clamp(10px, 1.2vh, 14px) clamp(18px, 2vw, 28px);
+  font-size: clamp(0.86rem, 0.94vw, 1rem);
+  border-radius: clamp(14px, 1.5vw, 22px);
+}
+
+.cap-pill {
+  padding: clamp(3.5px, 0.5vh, 6px) clamp(8px, 0.9vw, 12px);
+  font-size: clamp(0.68rem, 0.74vw, 0.78rem);
+}
+
+.features-grid {
+  gap: clamp(10px, 1.15vw, 16px);
+}
+
+.feat-card {
+  padding: clamp(12px, min(1.4vw, 2vh), 20px);
+  border-radius: clamp(16px, 1.6vw, 24px);
+}
+
+.recent-grid {
+  grid-template-columns: repeat(auto-fill, minmax(clamp(220px, 22vw, 320px), 1fr));
+  gap: clamp(10px, 1.1vw, 15px);
+}
+
+.recent-card {
+  padding: clamp(8px, 0.9vw, 13px);
+  border-radius: clamp(14px, 1.4vw, 20px);
+}
+
+.dl-card,
+.tr-card {
+  padding: clamp(10px, 1.15vw, 16px) clamp(12px, 1.3vw, 18px);
+  gap: clamp(10px, 1.1vw, 16px);
+  border-radius: clamp(16px, 1.6vw, 24px);
+}
+
+/* Mathematically locked Mini Player inside main content area at EVERY window width */
+.mini-player {
+  bottom: clamp(10px, 1.8vh, 20px);
+  left: calc((100vw - var(--sidebar-w) - var(--ws-gap)) / 2);
+  width: min(
+    clamp(420px, 56vw, 820px),
+    calc(100vw - var(--sidebar-w) - (var(--ws-pad) * 2) - var(--ws-gap) - 16px)
+  );
+  padding: clamp(7px, 0.8vh, 10px) clamp(10px, 1vw, 14px);
+  gap: clamp(8px, 0.95vw, 14px);
+  border-radius: clamp(18px, 1.8vw, 24px);
+}
+
+html[dir="ltr"] .mini-player {
+  left: calc((100vw + var(--sidebar-w) + var(--ws-gap)) / 2);
+  padding: clamp(7px, 0.8vh, 10px) clamp(10px, 1vw, 14px);
+}
+
+.mp-thumb {
+  width: clamp(38px, 3.2vw, 46px);
+  height: clamp(38px, 3.2vw, 46px);
+  flex: 0 0 clamp(38px, 3.2vw, 46px);
+}
+
+.mp-info {
+  min-width: clamp(92px, 12vw, 180px);
+  max-width: clamp(140px, 20vw, 280px);
+}
+
+.mp-seek-wrap {
+  min-width: clamp(86px, 12vw, 150px);
+  gap: clamp(6px, 0.75vw, 10px);
+}
+
+/* Smooth breakpoints */
+@media (max-width: 1060px) {
+  .features-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .features-grid > .feat-card:last-child {
+    grid-column: 1 / -1;
+  }
+  .converter-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 820px) {
+  .features-grid {
+    grid-template-columns: 1fr;
+  }
+  .features-grid > .feat-card:last-child {
+    grid-column: auto;
+  }
+  .resolve-form {
+    grid-template-columns: 1fr;
+  }
+  .settings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-height: 700px) {
+  .hero-subtitle {
+    line-height: 1.42;
+  }
+  .capability-strip {
+    gap: 5px;
+  }
+  .feat-card p {
+    font-size: 0.78rem;
+  }
+}
+
+/* Wider displays get extra breathing room inside settings/converter panels */
+@media (min-width: 1480px) {
+  .settings-panels {
+    max-width: 1060px;
   }
 }
 
