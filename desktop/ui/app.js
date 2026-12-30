@@ -265,7 +265,7 @@
     }
     if ($("update-status-text") && !pendingUpdateUrl) {
       const pfx = window.RD_I18N ? window.RD_I18N.t("cur_version_prefix") : "الإصدار الحالي";
-      $("update-status-text").textContent = `${pfx}: v1.5.7`;
+      $("update-status-text").textContent = `${pfx}: v1.5.8`;
     }
     if ($("diag-log-box") && (!cachedDiagLogs || cachedDiagLogs.length === 0)) {
       $("diag-log-box").dir = isEn ? "ltr" : "rtl";
@@ -884,8 +884,10 @@
   });
 
   // ===== Polling & Rendering Downloads =====
+  let pollTasksInFlight = false;
   async function pollTasks() {
-    if (!hasTauri) return;
+    if (!hasTauri || pollTasksInFlight) return;
+    pollTasksInFlight = true;
     try {
       const next = await invoke("get_tasks");
       if (Array.isArray(next)) {
@@ -894,7 +896,10 @@
         if (!views.downloads.hidden) renderDownloads();
         if (!views.home.hidden) renderRecent();
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      pollTasksInFlight = false;
+    }
   }
 
   function updateBadges() {
@@ -1548,7 +1553,7 @@
   let torrents = [];
   let torrentReady = false;
   let torrentSettings = {
-    upload_limit_kbps: 20,
+    upload_limit_kbps: 200,
     download_limit_kbps: 0,
     stop_seeding_on_complete: true,
     max_active_torrents: 2,
@@ -1564,6 +1569,8 @@
   let tpSearchQuery = "";
   let tpExtFilter = "all";
   let tdPendingId = null;
+  let pollTorrentsInFlight = false;
+  let lastTorrentRenderKey = "";
 
   const tpDialog = $("torrent-preview-dialog");
   const tdDialog = $("torrent-delete-dialog");
@@ -1582,7 +1589,7 @@
   }
 
   function syncTorrentSettingsUI() {
-    if ($("tr-upload-limit")) $("tr-upload-limit").value = String(torrentSettings.upload_limit_kbps ?? 20);
+    if ($("tr-upload-limit")) $("tr-upload-limit").value = String(torrentSettings.upload_limit_kbps ?? 200);
     if ($("tr-download-limit")) $("tr-download-limit").value = String(torrentSettings.download_limit_kbps ?? 0);
     if ($("tr-max-active")) $("tr-max-active").value = String(torrentSettings.max_active_torrents ?? 2);
     if ($("tr-stop-seeding")) $("tr-stop-seeding").checked = Boolean(torrentSettings.stop_seeding_on_complete);
@@ -1632,8 +1639,10 @@
     }
   }
 
-  async function pollTorrents() {
-    if (!hasTauri || !torrentReady) return;
+  async function pollTorrents(forceRender = false) {
+    if (!hasTauri || !torrentReady || (pollTorrentsInFlight && !forceRender)) return;
+    if (pollTorrentsInFlight) return;
+    pollTorrentsInFlight = true;
     try {
       const list = await invoke("torrent_list");
       if (Array.isArray(list)) {
@@ -1646,7 +1655,7 @@
         }
         const pauseAllBtn = $("btn-torrent-pause-all");
         if (pauseAllBtn) pauseAllBtn.hidden = activeTr === 0;
-        if (views.torrent && !views.torrent.hidden) renderTorrents();
+        if (views.torrent && !views.torrent.hidden) renderTorrents(forceRender);
       }
     } catch (e) {
       console.error("[RustDrop] pollTorrents failed:", e);
@@ -1654,6 +1663,8 @@
         trError.textContent = String(e);
         trError.hidden = false;
       }
+    } finally {
+      pollTorrentsInFlight = false;
     }
   }
 
@@ -1684,10 +1695,36 @@
     </div>`;
   }
 
-  function renderTorrents() {
+  function torrentRenderKey(list) {
+    const lang = isEnLang() ? "en" : "ar";
+    return lang + "|" + list.map((it) => [
+      it.id,
+      it.state,
+      it.force_started ? 1 : 0,
+      it.finished ? 1 : 0,
+      it.downloaded_bytes,
+      it.total_bytes,
+      it.uploaded_bytes,
+      it.down_speed_bps,
+      it.up_speed_bps,
+      it.peers_live,
+      it.peers_seen,
+      it.eta_seconds,
+      it.file_count || (Array.isArray(it.files) ? it.files.length : 0),
+      it.primary_file_path || "",
+      it.error || "",
+      Array.isArray(it.speed_history) ? it.speed_history.join(",") : "",
+    ].join(":")).join(";");
+  }
+
+  function renderTorrents(force = false) {
     const listEl = $("torrent-list");
     const emptyEl = $("torrent-empty");
     if (!listEl || !emptyEl) return;
+    const key = torrentRenderKey(torrents);
+    if (!force && key === lastTorrentRenderKey) return;
+    lastTorrentRenderKey = key;
+
     listEl.innerHTML = "";
     emptyEl.hidden = torrents.length > 0;
     if (torrents.length === 0) return;
@@ -1714,6 +1751,9 @@
       }
       if (item.down_speed_bps > 0) {
         meta.push(`<span class="tr-speed-chip down" dir="ltr">${ICONS.arrowDown} ${escapeHtml(fmtSpeed(item.down_speed_bps))}</span>`);
+      } else if (item.state === "downloading") {
+        const idleTxt = item.peers_live > 0 ? "0 B/s" : tr("Connecting...", "جاري الاتصال...");
+        meta.push(`<span class="tr-speed-chip down" dir="${item.peers_live > 0 ? "ltr" : "auto"}">${ICONS.arrowDown} ${escapeHtml(idleTxt)}</span>`);
       }
       if (item.up_speed_bps > 0) {
         meta.push(`<span class="tr-speed-chip up" dir="ltr">${ICONS.arrowUp} ${escapeHtml(fmtSpeed(item.up_speed_bps))}</span>`);
@@ -1739,6 +1779,7 @@
       const errHtml = item.error ? `<div class="dl-err">${escapeHtml(item.error)}</div>` : "";
 
       const isActive = item.state === "downloading" || item.state === "seeding" || item.state === "initializing";
+      const fileCount = Number(item.file_count || (Array.isArray(item.files) ? item.files.length : 0));
       const actions = [];
       if (item.finished && item.primary_file_path) {
         actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="open-file" title="${tr("Open completed file", "تشغيل/فتح الملف المكتمل")}" aria-label="${tr("Open file", "فتح الملف")}">${ICONS.play}</button>`);
@@ -1748,7 +1789,7 @@
         actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="resume" title="${tr("Resume", "استئناف")}" aria-label="${tr("Resume", "استئناف")}">${ICONS.play}</button>`);
       }
       actions.push(`<button type="button" class="icon-btn-sm${item.force_started ? " tr-forced-active" : ""}" data-tr-act="force" title="${item.force_started ? tr("Stop Force Start", "إيقاف البدء الإجباري") : tr("Force Start", "بدء إجباري")}" aria-label="${tr("Force Start", "بدء إجباري")}">${ICONS.bolt}</button>`);
-      if (Array.isArray(item.files) && item.files.length > 0) {
+      if (fileCount > 0) {
         actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="files" title="${tr("Edit selected files", "تعديل الملفات المحددة")}" aria-label="${tr("Edit files", "تعديل الملفات")}">${ICONS.files}</button>`);
       }
       actions.push(`<button type="button" class="icon-btn-sm" data-tr-act="folder" title="${tr("Open folder", "فتح المجلد")}" aria-label="${tr("Open folder", "فتح المجلد")}">${ICONS.folder}</button>`);
@@ -1777,19 +1818,34 @@
               setTimeout(() => { btn.classList.remove("is-flash-ok"); btn.innerHTML = oldHtml; }, 900);
               await invoke("open_file", { path: item.primary_file_path });
             } else if (act === "pause") {
+              btn.disabled = true;
+              item.state = "paused";
+              item.down_speed_bps = 0;
+              item.up_speed_bps = 0;
+              renderTorrents(true);
               await invoke("torrent_pause", { id: item.id });
             } else if (act === "resume") {
+              btn.disabled = true;
+              item.state = "downloading";
+              renderTorrents(true);
               await invoke("torrent_resume", { id: item.id, forceStart: false });
             } else if (act === "force") {
+              btn.disabled = true;
               if (item.force_started && isActive) {
+                item.state = "paused";
+                item.force_started = false;
+                renderTorrents(true);
                 await invoke("torrent_pause", { id: item.id });
                 toast(tr("Force Start stopped", "تم إيقاف الوضع الإجباري"), "info");
               } else {
+                item.state = "downloading";
+                item.force_started = true;
+                renderTorrents(true);
                 await invoke("torrent_resume", { id: item.id, forceStart: true });
                 toast(tr("Force Start enabled", "تم تفعيل البدء الإجباري (Force Start)"), "ok");
               }
             } else if (act === "files") {
-              openTorrentEditDialog(item);
+              await openTorrentEditDialog(item);
             } else if (act === "folder") {
               btn.classList.add("is-flash-blue");
               setTimeout(() => btn.classList.remove("is-flash-blue"), 850);
@@ -1797,9 +1853,11 @@
             } else if (act === "delete") {
               openTorrentDeleteDialog(item);
             }
-            if (act !== "open-file" && act !== "folder") await pollTorrents();
+            if (act !== "open-file" && act !== "folder" && act !== "files") await pollTorrents(true);
           } catch (e) {
+            btn.disabled = false;
             toast(String(e), "err");
+            await pollTorrents(true);
           }
         });
       });
@@ -1916,11 +1974,16 @@
     if (!tpDialog.open) tpDialog.showModal();
   }
 
-  function openTorrentEditDialog(item) {
+  async function openTorrentEditDialog(item) {
     tpMode = "edit";
     tpSource = "";
     tpEditId = item.id;
-    tpFiles = Array.isArray(item.files) ? item.files : [];
+    let fileList = Array.isArray(item.files) ? item.files : [];
+    if (fileList.length === 0 && hasTauri) {
+      const fetched = await invoke("torrent_get_files", { id: item.id });
+      fileList = Array.isArray(fetched) ? fetched : [];
+    }
+    tpFiles = fileList;
     tpSelected = new Set(tpFiles.filter((f) => f.selected !== false).map((f) => f.index));
     if (tpSelected.size === 0) tpSelected = new Set(tpFiles.map((f) => f.index));
     tpSearchQuery = "";
@@ -2369,7 +2432,7 @@
       pollTimer = setInterval(() => {
         pollTasks();
         if (torrentReady) pollTorrents();
-      }, 650);
+      }, 1200);
       setTimeout(checkClipboardBanner, 700);
     } else {
       syncSettingsUI();

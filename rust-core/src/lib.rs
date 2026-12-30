@@ -23,8 +23,11 @@ static RUNTIME: OnceLock<Runtime> = OnceLock::new();
 
 pub fn runtime() -> &'static Runtime {
     RUNTIME.get_or_init(|| {
+        let workers = std::thread::available_parallelism()
+            .map(|n| n.get().clamp(4, 8))
+            .unwrap_or(6);
         tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(4)
+            .worker_threads(workers)
             .enable_all()
             .build()
             .expect("tokio runtime initialized")
@@ -214,6 +217,18 @@ pub fn torrent_add_json(req_json: &str) -> String {
 
 pub fn torrent_list_json() -> String {
     serde_json::to_string(&ApiResponse::success(torrent::list_torrents())).unwrap_or_default()
+}
+
+pub fn torrent_list_light_json() -> String {
+    serde_json::to_string(&ApiResponse::success(torrent::list_torrents_light())).unwrap_or_default()
+}
+
+pub fn torrent_get_files_json(id: usize) -> String {
+    match torrent::get_torrent_files(id) {
+        Ok(files) => serde_json::to_string(&ApiResponse::success(files)).unwrap_or_default(),
+        Err(e) => serde_json::to_string(&ApiResponse::<()>::err(e.code(), e.to_string()))
+            .unwrap_or_default(),
+    }
 }
 
 pub fn torrent_pause_json(id: usize) -> String {

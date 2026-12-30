@@ -36,7 +36,7 @@
       <div class="titlebar-brand" data-tauri-drag-region>
         <img src="logo.png" alt="" class="titlebar-logo" width="20" height="20" />
         <span class="titlebar-name">RustDrop</span>
-        <span class="version-pill">v1.5.7</span>
+        <span class="version-pill">v1.5.8</span>
       </div>
       <div class="titlebar-controls">
         <button type="button" class="win-btn" id="btn-win-min" aria-label="Minimize window" title="Minimize" data-i18n-title="win_min">
@@ -388,7 +388,7 @@
               </button>
               <button type="button" class="glass-chip action-chip" id="btn-torrent-settings-jump">
                 <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
-                <span id="torrent-policy-pill">Smart Upload: 20 KB/s</span>
+                <span id="torrent-policy-pill">Smart Upload: 200 KB/s</span>
               </button>
             </div>
           </div>
@@ -648,7 +648,7 @@
                   <div class="torrent-settings-grid">
                     <div class="field-group">
                       <label for="tr-upload-limit" data-i18n="set_tr_up">Upload limit (KB/s) — 0 unlimited</label>
-                      <input type="number" id="tr-upload-limit" min="0" max="100000" step="5" value="20" class="neu-input-sm wide" dir="ltr" />
+                      <input type="number" id="tr-upload-limit" min="0" max="100000" step="5" value="200" class="neu-input-sm wide" dir="ltr" />
                     </div>
                     <div class="field-group">
                       <label for="tr-download-limit" data-i18n="set_tr_down">Download limit (KB/s) — 0 unlimited</label>
@@ -759,7 +759,7 @@
                   <div class="group-row">
                     <div class="group-row-meta">
                       <strong data-i18n="set_upd_label">RustDrop Updates</strong>
-                      <span class="hint" id="update-status-text">Current version: v1.5.7</span>
+                      <span class="hint" id="update-status-text">Current version: v1.5.8</span>
                     </div>
                     <div class="btn-row" style="gap:8px;flex-shrink:0;">
                       <button type="button" class="btn-primary-sm" id="btn-check-update" data-i18n="btn_check_upd">Check Updates</button>

@@ -4000,7 +4000,7 @@ dependencies = [
 
 [[package]]
 name = "rustdrop-desktop"
-version = "1.5.7"
+version = "1.5.8"
 dependencies = [
  "futures-util",
  "once_cell",

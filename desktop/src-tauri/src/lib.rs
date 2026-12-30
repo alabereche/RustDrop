@@ -650,7 +650,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.7".to_string(),
+        app_version: "1.5.8".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -819,13 +819,17 @@ fn start_download(payload: StartDownloadPayload) -> Result<DesktopTask, String> 
 }
 
 #[tauri::command]
-fn get_tasks() -> Vec<DesktopTask> {
-    let mut items: Vec<DesktopTask> = TASKS
-        .lock()
-        .map(|g| g.values().cloned().collect())
-        .unwrap_or_default();
-    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
-    items
+async fn get_tasks() -> Vec<DesktopTask> {
+    tokio::task::spawn_blocking(|| {
+        let mut items: Vec<DesktopTask> = TASKS
+            .lock()
+            .map(|g| g.values().cloned().collect())
+            .unwrap_or_default();
+        items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        items
+    })
+    .await
+    .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -1592,8 +1596,18 @@ async fn torrent_add(
 }
 
 #[tauri::command]
-fn torrent_list() -> Result<Value, String> {
-    let raw = rustdrop_core::torrent_list_json();
+async fn torrent_list() -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(rustdrop_core::torrent_list_light_json)
+        .await
+        .map_err(|e| e.to_string())?;
+    unwrap_core_api_json(&raw)
+}
+
+#[tauri::command]
+async fn torrent_get_files(id: usize) -> Result<Value, String> {
+    let raw = tokio::task::spawn_blocking(move || rustdrop_core::torrent_get_files_json(id))
+        .await
+        .map_err(|e| e.to_string())?;
     unwrap_core_api_json(&raw)
 }
 
@@ -1842,6 +1856,7 @@ pub fn run() {
             torrent_inspect,
             torrent_add,
             torrent_list,
+            torrent_get_files,
             torrent_pause,
             torrent_pause_all,
             torrent_resume,
@@ -1918,7 +1933,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.7", "windows")
+        rustdrop_core::check_update_json("1.5.8", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;

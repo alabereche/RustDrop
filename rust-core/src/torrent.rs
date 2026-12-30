@@ -2,8 +2,8 @@ use crate::error::RustDropError;
 use librqbit::api::TorrentIdOrHash;
 use librqbit::limits::LimitsConfig;
 use librqbit::{
-    AddTorrent, AddTorrentOptions, AddTorrentResponse, Session, SessionOptions,
-    SessionPersistenceConfig, TorrentStatsState,
+    AddTorrent, AddTorrentOptions, AddTorrentResponse, PeerConnectionOptions, Session,
+    SessionOptions, SessionPersistenceConfig, TorrentStatsState,
 };
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,17 @@ use std::time::Duration;
 const MAX_TORRENT_FILE_BYTES: u64 = 16 * 1024 * 1024; // 16 MB safety cap
 const MAX_MAGNET_LEN: usize = 16 * 1024; // 16 KB safety cap
 const MAX_SPEED_SAMPLES: usize = 24;
+const MIB_BYTES: f64 = 1024.0 * 1024.0;
+const TORRENT_SETTINGS_VERSION: u32 = 2;
+
+/// Convert `librqbit`'s `Speed.mbps` (actually MiB/s: `bps / 1024 / 1024`) to bytes/second.
+#[inline]
+pub fn speed_mbps_to_bps(mib_per_sec: f64) -> u64 {
+    if !mib_per_sec.is_finite() || mib_per_sec <= 0.0 {
+        return 0;
+    }
+    (mib_per_sec * MIB_BYTES) as u64
+}
 
 const DEFAULT_PUBLIC_TRACKERS: &[&str] = &[
     "udp://tracker.opentrackr.org:1337/announce",
@@ -33,7 +44,7 @@ fn default_true() -> bool {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TorrentSettings {
-    /// Upload speed limit in KB/s (0 = unlimited; default = 20 KB/s Smart Low-Upload).
+    /// Upload speed limit in KB/s (0 = unlimited; default = 200 KB/s to prevent BitTorrent choking).
     pub upload_limit_kbps: u32,
     /// Download speed limit in KB/s (0 = unlimited).
     pub download_limit_kbps: u32,
@@ -44,6 +55,9 @@ pub struct TorrentSettings {
     /// Auto-append curated public trackers to magnet links to speed up peer discovery.
     #[serde(default = "default_true")]
     pub boost_trackers: bool,
+    /// Settings schema version for safe one-time default migrations.
+    #[serde(default)]
+    pub settings_version: u32,
     /// Default output directory for torrent files.
     pub output_dir: String,
     /// Persistence state directory (session.json / fastresume).
@@ -53,11 +67,12 @@ pub struct TorrentSettings {
 impl Default for TorrentSettings {
     fn default() -> Self {
         Self {
-            upload_limit_kbps: 20,
+            upload_limit_kbps: 200,
             download_limit_kbps: 0,
             stop_seeding_on_complete: true,
             max_active_torrents: 2,
             boost_trackers: true,
+            settings_version: TORRENT_SETTINGS_VERSION,
             output_dir: String::new(),
             state_dir: String::new(),
         }
@@ -107,6 +122,8 @@ pub struct TorrentItemSnapshot {
     pub primary_file_path: Option<String>,
     #[serde(default)]
     pub speed_history: Vec<u64>,
+    #[serde(default)]
+    pub file_count: usize,
     pub error: Option<String>,
     pub files: Vec<TorrentFileEntry>,
 }
@@ -133,6 +150,7 @@ struct TorrentEngineState {
     queued_paused: HashSet<usize>,
     selected_files: HashMap<usize, HashSet<usize>>,
     output_folders: HashMap<usize, String>,
+    primary_files: HashMap<usize, String>,
     speed_history: HashMap<usize, Vec<u64>>,
     monitor_started: bool,
     shutting_down: bool,
@@ -146,6 +164,7 @@ static ENGINE: Lazy<Mutex<TorrentEngineState>> = Lazy::new(|| {
         queued_paused: HashSet::new(),
         selected_files: HashMap::new(),
         output_folders: HashMap::new(),
+        primary_files: HashMap::new(),
         speed_history: HashMap::new(),
         monitor_started: false,
         shutting_down: false,
@@ -302,6 +321,20 @@ fn state_label_ar(state: &str) -> &'static str {
     }
 }
 
+fn migrate_legacy_settings(saved: &mut TorrentSettings) -> bool {
+    let mut changed = false;
+    if saved.settings_version < TORRENT_SETTINGS_VERSION {
+        // Older builds hardcoded 20 KB/s which causes BitTorrent Tit-for-Tat choking.
+        // Upgrade only the untouched legacy default; custom limits (including 0) stay intact.
+        if saved.upload_limit_kbps == 20 {
+            saved.upload_limit_kbps = 200;
+        }
+        saved.settings_version = TORRENT_SETTINGS_VERSION;
+        changed = true;
+    }
+    changed
+}
+
 /// Initialize the shared pure-Rust BitTorrent session cleanly (NO HTTP server / API ports opened).
 pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, RustDropError> {
     if cfg.output_dir.trim().is_empty() || cfg.state_dir.trim().is_empty() {
@@ -310,6 +343,7 @@ pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, R
         ));
     }
     cfg.max_active_torrents = cfg.max_active_torrents.clamp(1, 20);
+    cfg.settings_version = TORRENT_SETTINGS_VERSION;
 
     // Preserve user's saved torrent rate limits if already stored on disk
     if let Some(mut saved) = load_persisted_settings(&cfg.state_dir) {
@@ -318,7 +352,11 @@ pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, R
         }
         saved.state_dir = cfg.state_dir.clone();
         saved.max_active_torrents = saved.max_active_torrents.clamp(1, 20);
+        let migrated = migrate_legacy_settings(&mut saved);
         cfg = saved;
+        if migrated {
+            save_persisted_settings(&cfg);
+        }
     }
 
     let existing = ENGINE.lock().unwrap().session.clone();
@@ -334,22 +372,37 @@ pub async fn init_session(mut cfg: TorrentSettings) -> Result<TorrentSettings, R
     std::fs::create_dir_all(&state_dir)?;
 
     let dht_file = state_dir.join("dht.json");
-    let opts = SessionOptions {
+    let make_opts = |with_listener: bool| SessionOptions {
         fastresume: true,
         dht_config: Some(librqbit::dht::PersistentDhtConfig {
-            config_filename: Some(dht_file),
+            config_filename: Some(dht_file.clone()),
             dump_interval: None,
         }),
         persistence: Some(SessionPersistenceConfig::Json {
-            folder: Some(state_dir),
+            folder: Some(state_dir.clone()),
+        }),
+        listen_port_range: if with_listener { Some(51413..51499) } else { None },
+        enable_upnp_port_forwarding: with_listener,
+        defer_writes_up_to: Some(64),
+        concurrent_init_limit: Some(4),
+        peer_opts: Some(PeerConnectionOptions {
+            connect_timeout: Some(Duration::from_secs(6)),
+            read_write_timeout: Some(Duration::from_secs(15)),
+            keep_alive_interval: Some(Duration::from_secs(60)),
         }),
         ratelimits: make_limits(cfg.upload_limit_kbps, cfg.download_limit_kbps),
         ..Default::default()
     };
 
-    let session = Session::new_with_opts(out_dir, opts)
-        .await
-        .map_err(|e| RustDropError::Internal(format!("فشل تهيئة محرك التورنت: {e:#}")))?;
+    let session = match Session::new_with_opts(out_dir.clone(), make_opts(true)).await {
+        Ok(s) => s,
+        Err(first_err) => {
+            crate::diag::log_error("torrent", format!("listener init fallback: {first_err:#}"));
+            Session::new_with_opts(out_dir, make_opts(false))
+                .await
+                .map_err(|e| RustDropError::Internal(format!("فشل تهيئة محرك التورنت: {e:#}")))?
+        }
+    };
 
     {
         let mut g = ENGINE.lock().unwrap();
@@ -394,6 +447,7 @@ pub fn update_settings(mut new_cfg: TorrentSettings) -> TorrentSettings {
         new_cfg.state_dir = g.settings.state_dir.clone();
     }
     new_cfg.max_active_torrents = new_cfg.max_active_torrents.clamp(1, 20);
+    new_cfg.settings_version = TORRENT_SETTINGS_VERSION;
     // Apply speed limits IMMEDIATELY to live active torrents via ArcSwapOption!
     if let Some(ref session) = g.session {
         let lim = make_limits(new_cfg.upload_limit_kbps, new_cfg.download_limit_kbps);
@@ -481,7 +535,7 @@ async fn run_smart_monitor() {
             let down_bps = stats
                 .live
                 .as_ref()
-                .map(|l| (l.download_speed.mbps * 125_000.0).max(0.0) as u64)
+                .map(|l| speed_mbps_to_bps(l.download_speed.mbps))
                 .unwrap_or(0);
             speed_updates.push((id, down_bps));
 
@@ -790,6 +844,32 @@ fn snapshot_handle(
     speed_map: &HashMap<usize, Vec<u64>>,
     output_folder: &str,
 ) -> TorrentItemSnapshot {
+    let (snap, _) = snapshot_handle_ext(
+        id,
+        handle,
+        forced,
+        queued,
+        selected_map,
+        speed_map,
+        None,
+        output_folder,
+        true,
+    );
+    snap
+}
+
+#[allow(clippy::too_many_arguments)]
+fn snapshot_handle_ext(
+    id: usize,
+    handle: &Arc<librqbit::ManagedTorrent>,
+    forced: &HashSet<usize>,
+    queued: &HashSet<usize>,
+    selected_map: &HashMap<usize, HashSet<usize>>,
+    speed_map: &HashMap<usize, Vec<u64>>,
+    primary_cache: Option<&HashMap<usize, String>>,
+    output_folder: &str,
+    include_files: bool,
+) -> (TorrentItemSnapshot, Option<String>) {
     let stats = handle.stats();
     let is_paused = handle.is_paused();
     let is_forced = forced.contains(&id);
@@ -801,8 +881,8 @@ fn snapshot_handle(
         .unwrap_or_else(|| info_hash.chars().take(12).collect());
 
     let (down_bps, up_bps, peers_live, peers_seen) = if let Some(ref live) = stats.live {
-        let down = (live.download_speed.mbps * 125_000.0).max(0.0) as u64;
-        let up = (live.upload_speed.mbps * 125_000.0).max(0.0) as u64;
+        let down = speed_mbps_to_bps(live.download_speed.mbps);
+        let up = speed_mbps_to_bps(live.upload_speed.mbps);
         (
             down,
             up,
@@ -851,8 +931,177 @@ fn snapshot_handle(
         0
     };
 
+    let cached_primary = if stats.finished {
+        primary_cache.and_then(|m| m.get(&id).cloned())
+    } else {
+        None
+    };
+    let need_resolve_primary = stats.finished && cached_primary.is_none();
+
     let mut files = Vec::new();
+    let mut file_count = 0usize;
+    let mut newly_resolved_primary: Option<String> = None;
     let selected_set = selected_map.get(&id);
+
+    if include_files || need_resolve_primary {
+        let mut scan_files = Vec::new();
+        let _ = handle.with_metadata(|meta| {
+            if let Ok(iter) = meta.info.iter_file_details() {
+                for (idx, fd) in iter.enumerate() {
+                    let raw_path = fd.filename.to_string().unwrap_or_else(|_| "file".to_string());
+                    let safe_path = sanitize_relative_path(&raw_path);
+                    let file_name = safe_path
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or(&safe_path)
+                        .to_string();
+                    let dl = stats.file_progress.get(idx).copied().unwrap_or(0);
+                    let sel = selected_set.map(|s| s.contains(&idx)).unwrap_or(true);
+                    scan_files.push(TorrentFileEntry {
+                        index: idx,
+                        name: file_name,
+                        path: safe_path,
+                        size_bytes: fd.len,
+                        downloaded_bytes: dl,
+                        selected: sel,
+                    });
+                }
+            }
+        });
+        file_count = scan_files.len();
+        if need_resolve_primary {
+            newly_resolved_primary =
+                resolve_primary_completed_file(output_folder, &scan_files, &name);
+        }
+        if include_files {
+            files = scan_files;
+        }
+    } else {
+        let _ = handle.with_metadata(|meta| {
+            file_count = meta
+                .info
+                .iter_file_details()
+                .map(|it| it.count())
+                .unwrap_or(0);
+        });
+    }
+
+    let primary_file_path = if stats.finished {
+        cached_primary.or_else(|| newly_resolved_primary.clone())
+    } else {
+        None
+    };
+    let speed_history = speed_map.get(&id).cloned().unwrap_or_default();
+
+    (
+        TorrentItemSnapshot {
+            id,
+            info_hash,
+            name,
+            state: state_str.to_string(),
+            state_label: state_label_ar(state_str).to_string(),
+            progress,
+            downloaded_bytes: prog_bytes,
+            total_bytes: total,
+            uploaded_bytes: stats.uploaded_bytes,
+            down_speed_bps: down_bps,
+            up_speed_bps: up_bps,
+            peers_live,
+            peers_seen,
+            eta_seconds: eta,
+            force_started: is_forced,
+            finished: stats.finished,
+            output_folder: output_folder.to_string(),
+            primary_file_path,
+            speed_history,
+            file_count,
+            error: stats.error.clone(),
+            files,
+        },
+        newly_resolved_primary,
+    )
+}
+
+fn list_torrents_inner(include_files: bool) -> Vec<TorrentItemSnapshot> {
+    let (session_opt, forced, queued, selected_map, speed_map, primary_cache, folders, default_dir) = {
+        let g = ENGINE.lock().unwrap();
+        (
+            g.session.clone(),
+            g.force_started.clone(),
+            g.queued_paused.clone(),
+            g.selected_files.clone(),
+            g.speed_history.clone(),
+            g.primary_files.clone(),
+            g.output_folders.clone(),
+            g.settings.output_dir.clone(),
+        )
+    };
+    let Some(session) = session_opt else {
+        return Vec::new();
+    };
+    let handles: Vec<(usize, Arc<librqbit::ManagedTorrent>)> =
+        session.with_torrents(|iter| iter.map(|(id, h)| (id, h.clone())).collect());
+
+    let mut new_primaries: Vec<(usize, String)> = Vec::new();
+    let mut items: Vec<TorrentItemSnapshot> = handles
+        .into_iter()
+        .map(|(id, handle)| {
+            let folder = folders
+                .get(&id)
+                .map(|s| s.as_str())
+                .unwrap_or(default_dir.as_str());
+            let (snap, resolved) = snapshot_handle_ext(
+                id,
+                &handle,
+                &forced,
+                &queued,
+                &selected_map,
+                &speed_map,
+                Some(&primary_cache),
+                folder,
+                include_files,
+            );
+            if let Some(p) = resolved {
+                new_primaries.push((id, p));
+            }
+            snap
+        })
+        .collect();
+
+    if !new_primaries.is_empty() {
+        if let Ok(mut g) = ENGINE.lock() {
+            for (id, p) in new_primaries {
+                g.primary_files.insert(id, p);
+            }
+        }
+    }
+
+    items.sort_by_key(|t| std::cmp::Reverse(t.id));
+    items
+}
+
+pub fn list_torrents() -> Vec<TorrentItemSnapshot> {
+    list_torrents_inner(true)
+}
+
+/// Lightweight snapshot list without per-file arrays for fast, low-overhead UI polling.
+pub fn list_torrents_light() -> Vec<TorrentItemSnapshot> {
+    list_torrents_inner(false)
+}
+
+/// Fetch full file list for a single torrent on demand (e.g. when opening the file picker).
+pub fn get_torrent_files(id: usize) -> Result<Vec<TorrentFileEntry>, RustDropError> {
+    let (session_opt, selected_set) = {
+        let g = ENGINE.lock().unwrap();
+        (g.session.clone(), g.selected_files.get(&id).cloned())
+    };
+    let session =
+        session_opt.ok_or_else(|| RustDropError::Internal("محرك التورنت غير مهيأ".into()))?;
+    let handle = session
+        .get(TorrentIdOrHash::Id(id))
+        .ok_or_else(|| RustDropError::Internal("التورنت غير موجود".into()))?;
+    let stats = handle.stats();
+    let mut files = Vec::new();
     let _ = handle.with_metadata(|meta| {
         if let Ok(iter) = meta.info.iter_file_details() {
             for (idx, fd) in iter.enumerate() {
@@ -864,7 +1113,10 @@ fn snapshot_handle(
                     .unwrap_or(&safe_path)
                     .to_string();
                 let dl = stats.file_progress.get(idx).copied().unwrap_or(0);
-                let sel = selected_set.map(|s| s.contains(&idx)).unwrap_or(true);
+                let sel = selected_set
+                    .as_ref()
+                    .map(|s| s.contains(&idx))
+                    .unwrap_or(true);
                 files.push(TorrentFileEntry {
                     index: idx,
                     name: file_name,
@@ -876,73 +1128,7 @@ fn snapshot_handle(
             }
         }
     });
-
-    let primary_file_path = resolve_primary_completed_file(output_folder, &files, &name);
-    let speed_history = speed_map.get(&id).cloned().unwrap_or_default();
-
-    TorrentItemSnapshot {
-        id,
-        info_hash,
-        name,
-        state: state_str.to_string(),
-        state_label: state_label_ar(state_str).to_string(),
-        progress,
-        downloaded_bytes: prog_bytes,
-        total_bytes: total,
-        uploaded_bytes: stats.uploaded_bytes,
-        down_speed_bps: down_bps,
-        up_speed_bps: up_bps,
-        peers_live,
-        peers_seen,
-        eta_seconds: eta,
-        force_started: is_forced,
-        finished: stats.finished,
-        output_folder: output_folder.to_string(),
-        primary_file_path,
-        speed_history,
-        error: stats.error.clone(),
-        files,
-    }
-}
-
-pub fn list_torrents() -> Vec<TorrentItemSnapshot> {
-    let (session_opt, forced, queued, selected_map, speed_map, folders, default_dir) = {
-        let g = ENGINE.lock().unwrap();
-        (
-            g.session.clone(),
-            g.force_started.clone(),
-            g.queued_paused.clone(),
-            g.selected_files.clone(),
-            g.speed_history.clone(),
-            g.output_folders.clone(),
-            g.settings.output_dir.clone(),
-        )
-    };
-    let Some(session) = session_opt else {
-        return Vec::new();
-    };
-    let handles: Vec<(usize, Arc<librqbit::ManagedTorrent>)> =
-        session.with_torrents(|iter| iter.map(|(id, h)| (id, h.clone())).collect());
-    let mut items: Vec<TorrentItemSnapshot> = handles
-        .into_iter()
-        .map(|(id, handle)| {
-            let folder = folders
-                .get(&id)
-                .map(|s| s.as_str())
-                .unwrap_or(default_dir.as_str());
-            snapshot_handle(
-                id,
-                &handle,
-                &forced,
-                &queued,
-                &selected_map,
-                &speed_map,
-                folder,
-            )
-        })
-        .collect();
-    items.sort_by_key(|t| std::cmp::Reverse(t.id));
-    items
+    Ok(files)
 }
 
 pub async fn pause_torrent(id: usize) -> Result<(), RustDropError> {
@@ -955,13 +1141,19 @@ pub async fn pause_torrent(id: usize) -> Result<(), RustDropError> {
         g.force_started.remove(&id);
         g.queued_paused.remove(&id);
     }
-    session
-        .pause(&handle)
-        .await
-        .map_err(|e| {
+    match tokio::time::timeout(Duration::from_secs(4), session.pause(&handle)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => {
             crate::diag::log_error("torrent", format!("pause #{id}: {e:#}"));
-            RustDropError::Internal(format!("فشل الإيقاف المؤقت: {e}"))
-        })
+            Err(RustDropError::Internal(format!("فشل الإيقاف المؤقت: {e}")))
+        }
+        Err(_) => {
+            // `handle.pause()` runs before disk persistence inside librqbit; if metadata flush
+            // timed out under heavy I/O, the torrent is already paused in memory.
+            crate::diag::log_error("torrent", format!("pause #{id}: persistence flush timed out"));
+            Ok(())
+        }
+    }
 }
 
 pub async fn pause_all_torrents() -> Result<usize, RustDropError> {
@@ -974,7 +1166,10 @@ pub async fn pause_all_torrents() -> Result<usize, RustDropError> {
     let mut paused_count = 0usize;
     for (id, handle) in handles {
         if !handle.is_paused() && !handle.stats().finished {
-            if session.pause(&handle).await.is_ok() {
+            if matches!(
+                tokio::time::timeout(Duration::from_secs(3), session.pause(&handle)).await,
+                Ok(Ok(()))
+            ) {
                 paused_count += 1;
                 let mut g = ENGINE.lock().unwrap();
                 g.force_started.remove(&id);
@@ -1044,13 +1239,17 @@ pub async fn resume_torrent(id: usize, force_start: bool) -> Result<(), RustDrop
             g.force_started.remove(&id);
         }
     }
-    session
-        .unpause(&handle)
-        .await
-        .map_err(|e| {
+    match tokio::time::timeout(Duration::from_secs(4), session.unpause(&handle)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => {
             crate::diag::log_error("torrent", format!("resume #{id}: {e:#}"));
-            RustDropError::Internal(format!("فشل الاستئناف: {e}"))
-        })
+            Err(RustDropError::Internal(format!("فشل الاستئناف: {e}")))
+        }
+        Err(_) => {
+            crate::diag::log_error("torrent", format!("resume #{id}: persistence flush timed out"));
+            Ok(())
+        }
+    }
 }
 
 pub async fn update_torrent_files(id: usize, only_files: Vec<usize>) -> Result<(), RustDropError> {
@@ -1071,7 +1270,9 @@ pub async fn update_torrent_files(id: usize, only_files: Vec<usize>) -> Result<(
             crate::diag::log_error("torrent", format!("update_files #{id}: {e:#}"));
             RustDropError::Internal(format!("فشل تحديث الملفات المحددة: {e}"))
         })?;
-    ENGINE.lock().unwrap().selected_files.insert(id, set);
+    let mut g = ENGINE.lock().unwrap();
+    g.selected_files.insert(id, set);
+    g.primary_files.remove(&id);
     Ok(())
 }
 
@@ -1083,6 +1284,7 @@ pub async fn delete_torrent(id: usize, delete_files: bool) -> Result<(), RustDro
         g.queued_paused.remove(&id);
         g.selected_files.remove(&id);
         g.output_folders.remove(&id);
+        g.primary_files.remove(&id);
         g.speed_history.remove(&id);
     }
     session
@@ -1097,6 +1299,17 @@ pub async fn delete_torrent(id: usize, delete_files: bool) -> Result<(), RustDro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn converts_librqbit_mib_speed_to_bytes_per_sec() {
+        assert_eq!(speed_mbps_to_bps(0.0), 0);
+        assert_eq!(speed_mbps_to_bps(-5.0), 0);
+        assert_eq!(speed_mbps_to_bps(f64::NAN), 0);
+        assert_eq!(speed_mbps_to_bps(f64::INFINITY), 0);
+        assert_eq!(speed_mbps_to_bps(1.0), 1_048_576);
+        assert_eq!(speed_mbps_to_bps(0.5), 524_288);
+        assert_eq!(speed_mbps_to_bps(10.0), 10_485_760);
+    }
 
     #[test]
     fn validates_magnet_uris_strictly() {
@@ -1131,18 +1344,34 @@ mod tests {
     }
 
     #[test]
-    fn default_torrent_settings_use_smart_low_upload_and_backward_compat() {
+    fn default_torrent_settings_prevent_choking_and_migrate_legacy_20() {
         let s = TorrentSettings::default();
-        assert_eq!(s.upload_limit_kbps, 20);
+        assert_eq!(s.upload_limit_kbps, 200);
+        assert_eq!(s.settings_version, TORRENT_SETTINGS_VERSION);
         assert!(s.stop_seeding_on_complete);
         assert!(s.boost_trackers);
         assert_eq!(s.download_limit_kbps, 0);
 
-        // Older JSON without `boost_trackers` must deserialize cleanly with default true
-        let legacy = r#"{"upload_limit_kbps":15,"download_limit_kbps":0,"stop_seeding_on_complete":true,"max_active_torrents":2,"output_dir":"","state_dir":""}"#;
-        let parsed: TorrentSettings = serde_json::from_str(legacy).unwrap();
-        assert_eq!(parsed.upload_limit_kbps, 15);
-        assert!(parsed.boost_trackers);
+        // Legacy untouched default (20 KB/s, no settings_version) migrates once to 200 KB/s
+        let legacy_20 = r#"{"upload_limit_kbps":20,"download_limit_kbps":0,"stop_seeding_on_complete":true,"max_active_torrents":2,"output_dir":"","state_dir":""}"#;
+        let mut parsed_20: TorrentSettings = serde_json::from_str(legacy_20).unwrap();
+        assert_eq!(parsed_20.settings_version, 0);
+        assert!(parsed_20.boost_trackers);
+        assert!(migrate_legacy_settings(&mut parsed_20));
+        assert_eq!(parsed_20.upload_limit_kbps, 200);
+        assert_eq!(parsed_20.settings_version, TORRENT_SETTINGS_VERSION);
+
+        // Custom limit (e.g. 0 or 15) stays untouched after migration
+        let legacy_custom = r#"{"upload_limit_kbps":15,"download_limit_kbps":0,"stop_seeding_on_complete":true,"max_active_torrents":2,"output_dir":"","state_dir":""}"#;
+        let mut parsed_custom: TorrentSettings = serde_json::from_str(legacy_custom).unwrap();
+        assert!(migrate_legacy_settings(&mut parsed_custom));
+        assert_eq!(parsed_custom.upload_limit_kbps, 15);
+
+        // User intentionally saving 20 on v2 must NOT be overwritten
+        let v2_20 = r#"{"upload_limit_kbps":20,"download_limit_kbps":0,"stop_seeding_on_complete":true,"max_active_torrents":2,"boost_trackers":true,"settings_version":2,"output_dir":"","state_dir":""}"#;
+        let mut parsed_v2: TorrentSettings = serde_json::from_str(v2_20).unwrap();
+        assert!(!migrate_legacy_settings(&mut parsed_v2));
+        assert_eq!(parsed_v2.upload_limit_kbps, 20);
     }
 
     #[test]

@@ -1,10 +1,10 @@
 {
-  "version": "1.5.7",
-  "notes_en": "Critical BitTorrent fix: resolves blank Torrent list caused by a shadowed `tr` identifier in renderTorrents()/openTorrentEditDialog(), localizes torrent state badges, surfaces poll errors, and bounds shutdown with timeouts plus an exit watchdog so RustDrop never lingers in the background.",
-  "notes_ar": "إصلاح حرج للتورنت: حل اختفاء قائمة التورنت الناتج عن تضارب اسم المتغير `tr` داخل renderTorrents() وopenTorrentEditDialog()، تعريب/ترجمة شارات الحالة، إظهار أخطاء الجلب، وإضافة مهلة إغلاق آمنة مع مراقب خروج يضمن عدم بقاء التطبيق يعمل في الخلفية.",
-  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.7-windows-x64-setup.exe",
-  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.7-windows-x64-portable.zip",
+  "version": "1.5.8",
+  "notes_en": "Fixes Windows UI freeze (Not Responding) on large multi-file torrents by moving torrent_list and get_tasks off the UI thread, switching desktop polling to lightweight snapshots with lazy file loading, caching completed-file lookups, and guarding overlapping polls. Also fixes an 8.4x BitTorrent speed unit bug (MiB/s vs Mbps), enables TCP listening + UPnP + 64 MB deferred disk writes, faster 6s peer connect timeout, and raises the default upload limit from 20 KB/s to 200 KB/s (still auto-stops seeding at 100%) to prevent Tit-for-Tat choking.",
+  "notes_ar": "إصلاح تجمّد الواجهة (Not Responding) مع ملفات التورنت الكبيرة عبر نقل أوامر الجلب بعيداً عن خيط الواجهة، استخدام لقطات خفيفة مع تحميل قائمة الملفات عند الطلب فقط، تخزين مسار الملف المكتمل مؤقتاً، ومنع تداخل طلبات التحديث. كما تم إصلاح خطأ وحدة السرعة (أقل بـ 8.4×)، تفعيل منفذ TCP وUPnP وذاكرة كتابة 64 MB ومهلة اتصال 6 ثوانٍ، ورفع حد الرفع الافتراضي من 20 إلى 200 KB/s (مع إيقاف الرفع تلقائياً عند 100%) لتجنّب خنق السرعة من الأقران.",
+  "windows_setup_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.8-windows-x64-setup.exe",
+  "windows_portable_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.8-windows-x64-portable.zip",
   "android_apk_url": "https://raw.githubusercontent.com/alabereche/RustDrop/main/releases/RustDrop-v1.5.1-arm64-v8a.apk",
-  "release_url": "https://github.com/alabereche/RustDrop/releases/tag/v1.5.7",
+  "release_url": "https://github.com/alabereche/RustDrop/releases/tag/v1.5.8",
   "repo_url": "https://github.com/alabereche/RustDrop"
 }
