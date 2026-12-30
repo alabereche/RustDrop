@@ -1006,7 +1006,8 @@ pub async fn resume_queued_after_wifi() -> Result<usize, RustDropError> {
     Ok(resumed)
 }
 
-/// Gracefully flush DHT routing table, session JSON, and fastresume state before exiting.
+/// Gracefully flush DHT routing table, session JSON, and fastresume state before exiting,
+/// strictly bounded with timeouts so hung trackers/peers or slow disk I/O can never block exit.
 pub async fn shutdown_session() {
     let session_opt = {
         let mut g = ENGINE.lock().unwrap();
@@ -1015,7 +1016,17 @@ pub async fn shutdown_session() {
         g.session.take()
     };
     if let Some(session) = session_opt {
-        session.stop().await;
+        let handles: Vec<Arc<librqbit::ManagedTorrent>> =
+            session.with_torrents(|iter| iter.map(|(_, h)| h.clone()).collect());
+        let _ = tokio::time::timeout(Duration::from_millis(900), async {
+            for h in handles {
+                if !h.is_paused() {
+                    let _ = session.pause(&h).await;
+                }
+            }
+        })
+        .await;
+        let _ = tokio::time::timeout(Duration::from_millis(2500), session.stop()).await;
     }
 }
 

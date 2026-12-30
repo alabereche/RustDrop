@@ -650,7 +650,7 @@ fn get_desktop_info() -> DesktopInfo {
     let ff = probe_ffmpeg();
     DesktopInfo {
         engine_version: engine_version().to_string(),
-        app_version: "1.5.6".to_string(),
+        app_version: "1.5.7".to_string(),
         config_label: remote_config::current_config_label(),
         ffmpeg_available: ff.available,
         ffmpeg_managed: ff.managed,
@@ -1769,6 +1769,18 @@ pub fn run() {
                         let app_handle_close = app.handle().clone();
                         main_win.on_window_event(move |ev| {
                             if matches!(ev, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+                                static WATCHDOG_STARTED: std::sync::atomic::AtomicBool =
+                                    std::sync::atomic::AtomicBool::new(false);
+                                if !WATCHDOG_STARTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                                    // Guarantee process terminates cleanly even if WebView2 or a tracker socket stalls
+                                    std::thread::spawn(|| {
+                                        std::thread::sleep(std::time::Duration::from_millis(4500));
+                                        std::process::exit(0);
+                                    });
+                                    let _ = std::thread::spawn(|| {
+                                        let _ = rustdrop_core::torrent_shutdown_json();
+                                    });
+                                }
                                 if let Some(b) = app_handle_close.get_webview_window("drop-bubble") {
                                     let _ = b.close();
                                 }
@@ -1854,6 +1866,7 @@ pub fn run() {
                     let _ = w.close();
                 }
                 let _ = rustdrop_core::torrent_shutdown_json();
+                std::process::exit(0);
             }
         });
 }
@@ -1905,7 +1918,7 @@ fn clear_diag_logs() -> Result<Value, String> {
 #[tauri::command]
 async fn check_app_update() -> Result<Value, String> {
     let raw = tokio::task::spawn_blocking(|| {
-        rustdrop_core::check_update_json("1.5.6", "windows")
+        rustdrop_core::check_update_json("1.5.7", "windows")
     })
     .await
     .map_err(|e| e.to_string())?;

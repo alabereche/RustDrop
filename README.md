@@ -8,12 +8,12 @@ It handles YouTube, Facebook, TikTok, Instagram, X/Twitter, direct HTTP(S)/HLS U
 
 ## Downloads
 
-Latest release: [**v1.5.6 (First Stable Release)**](https://github.com/alabereche/RustDrop/releases/tag/v1.5.6)
+Latest release: [**v1.5.7**](https://github.com/alabereche/RustDrop/releases/tag/v1.5.7)
 
 | Platform | Version | Artifact | Size |
 | --- | --- | --- | --- |
-| Windows x64 (NSIS installer) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-setup.exe](releases/RustDrop-v1.5.6-windows-x64-setup.exe) | 5.88 MiB (6,162,803 bytes) |
-| Windows x64 (portable ZIP) | `1.5.6` | [RustDrop-v1.5.6-windows-x64-portable.zip](releases/RustDrop-v1.5.6-windows-x64-portable.zip) | 7.73 MiB (8,105,976 bytes) |
+| Windows x64 (NSIS installer) | `1.5.7` | [RustDrop-v1.5.7-windows-x64-setup.exe](releases/RustDrop-v1.5.7-windows-x64-setup.exe) | 5.88 MiB (6,164,148 bytes) |
+| Windows x64 (portable ZIP) | `1.5.7` | [RustDrop-v1.5.7-windows-x64-portable.zip](releases/RustDrop-v1.5.7-windows-x64-portable.zip) | 7.73 MiB (8,108,394 bytes) |
 | Android `arm64-v8a` (signed APK v2) | `1.5.1` | [RustDrop-v1.5.1-arm64-v8a.apk](releases/RustDrop-v1.5.1-arm64-v8a.apk) | 12.32 MiB (12,919,338 bytes) |
 
 The portable archive contains `RustDrop.exe` and `WebView2Loader.dll`. Update metadata is read from [`version.json`](version.json).
